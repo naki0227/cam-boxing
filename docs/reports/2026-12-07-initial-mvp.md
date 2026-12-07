@@ -16,4 +16,4 @@ CI: Webの整形・lint・型検査・test・build、Goのfmt・vet・test・rac
 
 次回最初に読むファイル: `docs/TODO.md`、`src/motion.ts`、`src/App.tsx`、`server/game.go`。最初のコマンド: `npm test` と `cd server && go test -race ./...`。実機カメラで判定しきい値を調整する。
 
-Vault: `00-Start-Here.md`、`01-Engineering/Engineering-Review-Principles.md`、`01-Engineering/Knowledge-Capture-Workflow.md`、`02-Projects/Noh-Live2D.md` を参照。Cam Boxingの既存ノートはなし。実機で確認済みの再利用知見がまだないため、Vault更新なし。
+Vault: `00-Start-Here.md`、`01-Engineering/Engineering-Review-Principles.md`、`01-Engineering/Knowledge-Capture-Workflow.md`、`02-Projects/Noh-Live2D.md` を参照。既存のCam Boxingノートはなかったため、確認済みの試作範囲と未検証事項を `02-Projects/Repository-Memories/cam-boxing.md` に記録し、ドラフトPR #80を作成。Vaultのmainには未反映。

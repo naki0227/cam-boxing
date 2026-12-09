@@ -44,6 +44,8 @@ export async function createPoseTracker() {
   };
 }
 
+export type PoseTracker = Awaited<ReturnType<typeof createPoseTracker>>;
+
 const links = [
   [11, 12],
   [11, 13],

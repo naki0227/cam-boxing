@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import type { NormalizedLandmark } from "@mediapipe/tasks-vision";
 import { Arena } from "./Arena";
+import { Controls } from "./Controls";
+import { BrandMark } from "./Visuals";
 import { MotionDetector, type Action, type Motion } from "./motion";
-import { createPoseTracker, drawSkeleton } from "./pose";
+import type { PoseTracker } from "./pose";
 import "./style.css";
 
 type Credentials = { roomId: string; token: string };
@@ -16,16 +18,6 @@ type Game = {
   winner: number;
   event: string;
 };
-const labels: Record<Action, string> = {
-  neutral: "構える",
-  guard: "ガード",
-  duck: "ダッキング",
-  weave_left: "左ウィービング",
-  weave_right: "右ウィービング",
-  left_punch: "左パンチ",
-  right_punch: "右パンチ",
-};
-
 export default function App() {
   const initialRoom = new URLSearchParams(location.search).get("room") ?? "";
   const [roomId, setRoomId] = useState(initialRoom);
@@ -115,10 +107,11 @@ export default function App() {
       setError("カメラには localhost または HTTPS が必要です。");
       return;
     }
-    let tracker: Awaited<ReturnType<typeof createPoseTracker>> | null = null;
+    let tracker: PoseTracker | null = null;
     let stream: MediaStream | null = null;
     try {
       setCameraStatus("モデルを読み込み中");
+      const { createPoseTracker, drawSkeleton } = await import("./pose");
       tracker = await createPoseTracker();
       stream = await navigator.mediaDevices.getUserMedia({
         audio: false,
@@ -140,13 +133,17 @@ export default function App() {
       await element.play();
       let frame = 0;
       let lastDetection = 0;
+      let lastMotionUI = 0;
       const loop = (now: number) => {
         if (now - lastDetection >= 33 && element.readyState >= 2) {
           lastDetection = now;
           points.current = runningTracker.detect(element, now);
           drawSkeleton(canvas.current!, points.current);
           const result = detector.current.update(points.current, now);
-          setMotion(result);
+          if (result.punch || now - lastMotionUI >= 100) {
+            setMotion(result);
+            lastMotionUI = now;
+          }
           if (result.stance !== lastStance.current) {
             send(result.stance);
             lastStance.current = result.stance;
@@ -187,34 +184,96 @@ export default function App() {
     } else setError("肩と顔が見える位置で基準を設定してください。");
   }
 
+  function stopCameraNow() {
+    stopCamera.current?.();
+    stopCamera.current = null;
+    detector.current = new MotionDetector();
+    points.current = undefined;
+    lastStance.current = "neutral";
+    send("neutral");
+    setCalibrated(false);
+    setMotion({ stance: "neutral", punch: null, confidence: 0 });
+    setCameraStatus("停止中");
+  }
+
   const ownHP = game ? game.hp[game.you] : 100;
   const enemyHP =
     game && (game.ready || game.ended) ? game.hp[1 - game.you] : 100;
   const inviteURL = roomId
     ? `${location.origin}/?room=${encodeURIComponent(roomId)}`
     : "";
+  const matchMessage = game?.ended
+    ? game.winner === game.you
+      ? "YOU WIN"
+      : "YOU LOSE"
+    : game?.ready
+      ? calibrated
+        ? "FIGHT!"
+        : "接続完了 · カメラを準備"
+      : roomId
+        ? "対戦相手を待っています"
+        : "カメラをつないでルームを作ろう";
   return (
     <main className="shell">
-      <header>
-        <div>
-          <span className="eyebrow">CAM BOXING / PROTOTYPE 01</span>
-          <h1>身体が、コントローラー。</h1>
-        </div>
-        <span className="privacy">● 映像は送信しません</span>
-      </header>
-      <section className="game-panel">
-        <div className="scoreboard">
+      <header className="topbar">
+        <div className="brand">
+          <BrandMark />
           <div>
-            <span>YOU</span>
-            <strong>{ownHP}</strong>
+            <strong>
+              CAM <em>BOXING</em>
+            </strong>
+            <span>CAMERA-POWERED BOXING</span>
+          </div>
+        </div>
+        <div className="topbar-meta">
+          <span className="version">PROTOTYPE / 01</span>
+          <span className="privacy">
+            <i /> 映像は端末内だけ
+          </span>
+        </div>
+      </header>
+      <div className="intro">
+        <div>
+          <span className="eyebrow">STEP INTO THE RING</span>
+          <h1>
+            カメラの前が、
+            <br />
+            <em>リングになる。</em>
+          </h1>
+        </div>
+        <p>
+          拳を伸ばして打つ。構えて守る。身体の動きで、友達と向き合うボクシング。
+        </p>
+      </div>
+      <section className="game-panel">
+        <div className="arena-topline">
+          <span>
+            <i /> {game?.ready ? "LIVE ARENA" : "ARENA PREVIEW"}
+          </span>
+          <span>FIRST PERSON VIEW</span>
+        </div>
+        <div className="scoreboard">
+          <div className="score-box">
+            <div className="score-label">
+              <span>01 / YOU</span>
+              <strong>
+                {ownHP}
+                <small>HP</small>
+              </strong>
+            </div>
             <div className="meter">
               <i style={{ width: `${ownHP}%` }} />
             </div>
           </div>
           <b>VS</b>
-          <div>
-            <span>OPPONENT</span>
-            <strong>{enemyHP}</strong>
+          <div className="score-box">
+            <div className="score-label">
+              <span>02 / OPPONENT</span>
+              <strong>
+                {enemyHP}
+                <small>HP</small>
+              </strong>
+            </div>
             <div className="meter enemy">
               <i style={{ width: `${enemyHP}%` }} />
             </div>
@@ -225,109 +284,39 @@ export default function App() {
           enemyHP={enemyHP}
           event={game?.event ?? ""}
         />
+        <div className="target-reticle" aria-hidden="true">
+          <span />
+        </div>
         <div className="arena-caption">
-          {game?.ended
-            ? game.winner === game.you
-              ? "YOU WIN"
-              : "YOU LOSE"
-            : game?.ready
-              ? "FIGHT!"
-              : "対戦相手を待っています"}
+          <span className="caption-dash" />
+          {matchMessage}
+          <span className="caption-dash" />
         </div>
       </section>
-      <section className="controls">
-        <div className="card camera-card">
-          <div className="card-heading">
-            <span>01 / CAMERA</span>
-            <strong>{cameraStatus}</strong>
-          </div>
-          <div className="camera-frame">
-            <video
-              ref={video}
-              playsInline
-              muted
-              aria-label="自分のカメラ映像"
-            />
-            <canvas ref={canvas} width={640} height={480} aria-hidden="true" />
-          </div>
-          <div className="button-row">
-            <button
-              onClick={() => void startCamera()}
-              disabled={cameraStatus !== "停止中"}
-            >
-              カメラを起動
-            </button>
-            <button
-              onClick={calibrate}
-              className="secondary"
-              disabled={cameraStatus !== "骨格を追跡中"}
-            >
-              構えて基準を設定
-            </button>
-          </div>
-          <p className="hint">
-            {calibrated
-              ? "基準設定済み。両手と肩が見える距離で動いてください。"
-              : "上半身を映して正面を向き、基準を設定してください。"}
-          </p>
-        </div>
-        <div className="side-stack">
-          <div className="card">
-            <div className="card-heading">
-              <span>02 / MATCH</span>
-              <strong>{networkStatus}</strong>
-            </div>
-            <p>友達に招待URLを送って1対1で対戦。</p>
-            <div className="button-row">
-              <button onClick={() => void enterRoom(true)}>ルームを作る</button>
-              {roomId && !game && (
-                <button
-                  className="secondary"
-                  onClick={() => void enterRoom(false)}
-                >
-                  招待ルームに入る
-                </button>
-              )}
-            </div>
-            {inviteURL && (
-              <div className="invite">
-                <code>{inviteURL}</code>
-                <button
-                  className="secondary"
-                  onClick={() => void navigator.clipboard.writeText(inviteURL)}
-                >
-                  コピー
-                </button>
-              </div>
-            )}
-          </div>
-          <div className="card">
-            <div className="card-heading">
-              <span>03 / TRACKING</span>
-              <strong>{calibrated ? "READY" : "STANDBY"}</strong>
-            </div>
-            <div className="readout">
-              <span>検出動作</span>
-              <strong>{labels[motion.punch ?? motion.stance]}</strong>
-            </div>
-            <div className="readout">
-              <span>見えやすさ</span>
-              <strong>{Math.round(motion.confidence * 100)}%</strong>
-            </div>
-            <p className="hint">
-              顔の前に両手を置くとガード。頭を下げるとダック。左右に寄せるとウィーブ。拳を前に伸ばすとパンチ。
-            </p>
-          </div>
-        </div>
-      </section>
+      <Controls
+        video={video}
+        canvas={canvas}
+        cameraStatus={cameraStatus}
+        networkStatus={networkStatus}
+        calibrated={calibrated}
+        motion={motion}
+        canJoin={Boolean(roomId && !game)}
+        inviteURL={inviteURL}
+        onStartCamera={() => void startCamera()}
+        onStopCamera={stopCameraNow}
+        onCalibrate={calibrate}
+        onEnterRoom={(create) => void enterRoom(create)}
+      />
       {error && (
         <p className="error" role="alert">
           {error}
         </p>
       )}
       <footer>
-        試作版 • 認識と当たり判定は調整中 •
-        周囲に十分なスペースを確保してください
+        <span>CAM BOXING — PROTOTYPE 01</span>
+        <span>
+          周囲に十分なスペースを確保して遊んでください。認識と当たり判定は調整中です。
+        </span>
       </footer>
     </main>
   );

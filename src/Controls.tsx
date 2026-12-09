@@ -1,0 +1,173 @@
+import type { RefObject } from "react";
+import { ActionSymbol, CameraGuide } from "./Visuals";
+import type { Action, Motion } from "./motion";
+
+type Props = {
+  video: RefObject<HTMLVideoElement | null>;
+  canvas: RefObject<HTMLCanvasElement | null>;
+  cameraStatus: string;
+  networkStatus: string;
+  calibrated: boolean;
+  motion: Motion;
+  canJoin: boolean;
+  inviteURL: string;
+  onStartCamera: () => void;
+  onStopCamera: () => void;
+  onCalibrate: () => void;
+  onEnterRoom: (create: boolean) => void;
+};
+
+const labels: Record<Action, string> = {
+  neutral: "構える",
+  guard: "ガード",
+  duck: "ダッキング",
+  weave_left: "左ウィービング",
+  weave_right: "右ウィービング",
+  left_punch: "左パンチ",
+  right_punch: "右パンチ",
+};
+
+export function Controls({
+  video,
+  canvas,
+  cameraStatus,
+  networkStatus,
+  calibrated,
+  motion,
+  canJoin,
+  inviteURL,
+  onStartCamera,
+  onStopCamera,
+  onCalibrate,
+  onEnterRoom,
+}: Props) {
+  return (
+    <section className="controls">
+      <div className="card camera-card">
+        <div className="card-heading">
+          <div className="card-title">
+            <span className="card-icon">
+              <ActionSymbol kind="camera" />
+            </span>
+            <div>
+              <small>01 / SETUP</small>
+              <h2>カメラをつなぐ</h2>
+            </div>
+          </div>
+          <span className="status-tag">{cameraStatus}</span>
+        </div>
+        <div className="camera-frame">
+          {cameraStatus === "停止中" && (
+            <div className="camera-empty">
+              <CameraGuide />
+              <strong>あなたの動きを読み取ります</strong>
+              <span>顔・肩・両腕が入る位置に立ってください</span>
+            </div>
+          )}
+          <video ref={video} playsInline muted aria-label="自分のカメラ映像" />
+          <canvas ref={canvas} width={640} height={480} aria-hidden="true" />
+        </div>
+        <div className="button-row">
+          {cameraStatus === "停止中" ? (
+            <button onClick={onStartCamera}>
+              カメラを起動 <span aria-hidden="true">↗</span>
+            </button>
+          ) : (
+            <button
+              className="secondary"
+              onClick={onStopCamera}
+              disabled={cameraStatus === "モデルを読み込み中"}
+            >
+              カメラを停止
+            </button>
+          )}
+          <button
+            onClick={onCalibrate}
+            className="secondary"
+            disabled={cameraStatus !== "骨格を追跡中"}
+          >
+            構えて基準を設定
+          </button>
+        </div>
+        <p className="hint setup-hint">
+          {calibrated
+            ? "基準設定済み。両手と肩が見える距離で動いてください。"
+            : "上半身を映して正面を向き、基準を設定してください。"}
+        </p>
+      </div>
+      <div className="side-stack">
+        <div className="card match-card">
+          <div className="card-heading">
+            <div className="card-title">
+              <span className="card-icon coral">
+                <ActionSymbol kind="invite" />
+              </span>
+              <div>
+                <small>02 / MATCH</small>
+                <h2>友達と対戦</h2>
+              </div>
+            </div>
+            <span className="status-tag">{networkStatus}</span>
+          </div>
+          <p>ルームを作って、招待リンクを送ろう。</p>
+          <div className="button-row">
+            <button onClick={() => onEnterRoom(true)}>
+              ルームを作る <span aria-hidden="true">↗</span>
+            </button>
+            {canJoin && (
+              <button className="secondary" onClick={() => onEnterRoom(false)}>
+                招待ルームに入る
+              </button>
+            )}
+          </div>
+          {inviteURL && (
+            <div className="invite">
+              <code>{inviteURL}</code>
+              <button
+                className="secondary"
+                onClick={() => void navigator.clipboard.writeText(inviteURL)}
+              >
+                コピー
+              </button>
+            </div>
+          )}
+        </div>
+        <div className="card tracking-card">
+          <div className="card-heading">
+            <div className="card-title">
+              <span className="card-icon blue">
+                <ActionSymbol kind="motion" />
+              </span>
+              <div>
+                <small>03 / MOTION</small>
+                <h2>動きを読み取る</h2>
+              </div>
+            </div>
+            <span className="status-tag">
+              {calibrated ? "READY" : "STANDBY"}
+            </span>
+          </div>
+          <div className="readout">
+            <span>いまの動き</span>
+            <strong>{labels[motion.punch ?? motion.stance]}</strong>
+          </div>
+          <div className="readout">
+            <span>トラッキング</span>
+            <strong>{Math.round(motion.confidence * 100)}%</strong>
+          </div>
+          <div className="motion-chips">
+            <span>
+              拳を伸ばす <b>PUNCH</b>
+            </span>
+            <span>
+              両手を上げる <b>GUARD</b>
+            </span>
+            <span>
+              頭を下げる <b>DUCK</b>
+            </span>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}

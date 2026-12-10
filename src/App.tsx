@@ -10,6 +10,7 @@ import "./style.css";
 type Credentials = { roomId: string; token: string };
 type Game = {
   type: "state";
+  mode: "pvp" | "cpu";
   you: number;
   hp: [number, number];
   stances: [Action, Action];
@@ -30,6 +31,9 @@ export default function App() {
   });
   const [calibrated, setCalibrated] = useState(false);
   const [game, setGame] = useState<Game | null>(null);
+  const [mode, setMode] = useState<"pvp" | "cpu">("pvp");
+  const modeRef = useRef<"pvp" | "cpu">("pvp");
+  const calibratedRef = useRef(false);
   const [error, setError] = useState("");
   const video = useRef<HTMLVideoElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -55,6 +59,15 @@ export default function App() {
     }
   }
 
+  function sendReady(ready: boolean) {
+    if (
+      modeRef.current === "cpu" &&
+      socket.current?.readyState === WebSocket.OPEN
+    ) {
+      socket.current.send(JSON.stringify({ type: "ready", ready }));
+    }
+  }
+
   function connect(credentials: Credentials) {
     socket.current?.close();
     sessionStorage.setItem(
@@ -68,22 +81,32 @@ export default function App() {
     socket.current = ws;
     setRoomId(credentials.roomId);
     setNetworkStatus("接続中");
-    ws.onopen = () => setNetworkStatus("接続済み");
+    ws.onopen = () => {
+      setNetworkStatus("接続済み");
+      if (calibratedRef.current) sendReady(true);
+    };
     ws.onmessage = (message) => {
       const next = JSON.parse(message.data) as Game;
-      if (next.type === "state") setGame(next);
+      if (next.type === "state") {
+        setGame(next);
+        setMode(next.mode);
+        modeRef.current = next.mode;
+      }
     };
     ws.onerror = () =>
       setError("接続できません。Goサーバーを起動して再試行してください。");
     ws.onclose = () => setNetworkStatus("切断");
   }
 
-  async function enterRoom(create: boolean) {
+  async function enterRoom(choice: "create" | "join" | "cpu") {
     setError("");
     try {
-      const endpoint = create
-        ? "/api/rooms"
-        : `/api/rooms/${encodeURIComponent(roomId)}/join`;
+      const endpoint =
+        choice === "cpu"
+          ? "/api/cpu/rooms"
+          : choice === "create"
+            ? "/api/rooms"
+            : `/api/rooms/${encodeURIComponent(roomId)}/join`;
       const response = await fetch(endpoint, { method: "POST" });
       if (!response.ok)
         throw new Error(
@@ -93,8 +116,12 @@ export default function App() {
         );
       const credentials = (await response.json()) as Credentials;
       const url = new URL(location.href);
-      url.searchParams.set("room", credentials.roomId);
+      if (choice === "cpu") url.searchParams.delete("room");
+      else url.searchParams.set("room", credentials.roomId);
       history.replaceState(null, "", url);
+      setGame(null);
+      setMode(choice === "cpu" ? "cpu" : "pvp");
+      modeRef.current = choice === "cpu" ? "cpu" : "pvp";
       connect(credentials);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "接続に失敗しました。");
@@ -180,11 +207,14 @@ export default function App() {
   function calibrate() {
     if (points.current && detector.current.calibrate(points.current)) {
       setCalibrated(true);
+      calibratedRef.current = true;
+      sendReady(true);
       setError("");
     } else setError("肩と顔が見える位置で基準を設定してください。");
   }
 
   function stopCameraNow() {
+    sendReady(false);
     stopCamera.current?.();
     stopCamera.current = null;
     detector.current = new MotionDetector();
@@ -192,6 +222,7 @@ export default function App() {
     lastStance.current = "neutral";
     send("neutral");
     setCalibrated(false);
+    calibratedRef.current = false;
     setMotion({ stance: "neutral", punch: null, confidence: 0 });
     setCameraStatus("停止中");
   }
@@ -199,9 +230,10 @@ export default function App() {
   const ownHP = game ? game.hp[game.you] : 100;
   const enemyHP =
     game && (game.ready || game.ended) ? game.hp[1 - game.you] : 100;
-  const inviteURL = roomId
-    ? `${location.origin}/?room=${encodeURIComponent(roomId)}`
-    : "";
+  const inviteURL =
+    roomId && mode === "pvp"
+      ? `${location.origin}/?room=${encodeURIComponent(roomId)}`
+      : "";
   const matchMessage = game?.ended
     ? game.winner === game.you
       ? "YOU WIN"
@@ -211,7 +243,9 @@ export default function App() {
         ? "FIGHT!"
         : "接続完了 · カメラを準備"
       : roomId
-        ? "対戦相手を待っています"
+        ? mode === "cpu"
+          ? "カメラを起動して基準を設定"
+          : "対戦相手を待っています"
         : "カメラをつないでルームを作ろう";
   return (
     <main className="shell">
@@ -268,7 +302,7 @@ export default function App() {
           <b>VS</b>
           <div className="score-box">
             <div className="score-label">
-              <span>02 / OPPONENT</span>
+              <span>02 / {mode === "cpu" ? "CPU" : "OPPONENT"}</span>
               <strong>
                 {enemyHP}
                 <small>HP</small>
@@ -305,7 +339,7 @@ export default function App() {
         onStartCamera={() => void startCamera()}
         onStopCamera={stopCameraNow}
         onCalibrate={calibrate}
-        onEnterRoom={(create) => void enterRoom(create)}
+        onEnterRoom={(choice) => void enterRoom(choice)}
       />
       {error && (
         <p className="error" role="alert">

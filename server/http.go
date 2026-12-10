@@ -20,6 +20,7 @@ func newServer() http.Handler {
 	s := &server{rooms: make(map[string]*room)}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/rooms", s.create)
+	mux.HandleFunc("POST /api/cpu/rooms", s.createCPU)
 	mux.HandleFunc("POST /api/rooms/{id}/join", s.join)
 	mux.HandleFunc("GET /api/rooms/{id}/ws", s.connect)
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
@@ -39,7 +40,14 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 }
 
 func (s *server) create(w http.ResponseWriter, _ *http.Request) {
-	r := newRoom()
+	s.storeRoom(w, newRoom())
+}
+
+func (s *server) createCPU(w http.ResponseWriter, _ *http.Request) {
+	s.storeRoom(w, newCPURoom())
+}
+
+func (s *server) storeRoom(w http.ResponseWriter, r *room) {
 	s.mu.Lock()
 	s.rooms[r.id] = r
 	s.mu.Unlock()
@@ -102,11 +110,22 @@ func (s *server) connect(w http.ResponseWriter, req *http.Request) {
 	p.conn = conn
 	r.mu.Unlock()
 	r.broadcast("connected")
+	var cpuDone chan struct{}
+	if r.cpu && slot == 0 {
+		cpuDone = make(chan struct{})
+		go r.runCPU(cpuDone)
+	}
 	defer func() {
+		if cpuDone != nil {
+			close(cpuDone)
+		}
 		r.mu.Lock()
 		if p.conn == conn {
 			p.conn = nil
 			p.stance = "neutral"
+			if r.cpu {
+				r.cpuReady = false
+			}
 		}
 		r.mu.Unlock()
 		_ = conn.Close()
@@ -117,9 +136,16 @@ func (s *server) connect(w http.ResponseWriter, req *http.Request) {
 		var input struct {
 			Type   string `json:"type"`
 			Action string `json:"action"`
+			Ready  bool   `json:"ready"`
 		}
 		if err := conn.ReadJSON(&input); err != nil {
 			return
+		}
+		if input.Type == "ready" {
+			if r.setCPUReady(slot, input.Ready) {
+				r.broadcast("ready")
+			}
+			continue
 		}
 		if input.Type != "input" || len(input.Action) > 32 || strings.ContainsAny(input.Action, " \n\r") {
 			continue

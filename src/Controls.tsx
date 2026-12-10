@@ -14,7 +14,7 @@ type Props = {
   onStartCamera: () => void;
   onStopCamera: () => void;
   onCalibrate: () => void;
-  onEnterRoom: (create: boolean) => void;
+  onEnterRoom: (choice: "create" | "join" | "cpu") => void;
 };
 
 const labels: Record<Action, string> = {
@@ -104,18 +104,21 @@ export function Controls({
               </span>
               <div>
                 <small>02 / MATCH</small>
-                <h2>友達と対戦</h2>
+                <h2>対戦を選ぶ</h2>
               </div>
             </div>
             <span className="status-tag">{networkStatus}</span>
           </div>
-          <p>ルームを作って、招待リンクを送ろう。</p>
+          <p>CPUと練習するか、招待リンクで友達と対戦しよう。</p>
           <div className="button-row">
-            <button onClick={() => onEnterRoom(true)}>
+            <button onClick={() => onEnterRoom("cpu")}>
+              CPUと対戦 <span aria-hidden="true">↗</span>
+            </button>
+            <button className="secondary" onClick={() => onEnterRoom("create")}>
               ルームを作る <span aria-hidden="true">↗</span>
             </button>
             {canJoin && (
-              <button className="secondary" onClick={() => onEnterRoom(false)}>
+              <button className="secondary" onClick={() => onEnterRoom("join")}>
                 招待ルームに入る
               </button>
             )}

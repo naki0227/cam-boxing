@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -105,5 +106,94 @@ func TestAuthoritativeDamageAndGuard(t *testing.T) {
 	}
 	if r.apply(0, "fake_action", now.Add(time.Second)) {
 		t.Fatal("unknown action accepted")
+	}
+}
+
+func TestCPURoomAndDamage(t *testing.T) {
+	handler := newServer()
+	created := httptest.NewRecorder()
+	handler.ServeHTTP(created, httptest.NewRequest(http.MethodPost, "/api/cpu/rooms", nil))
+	if created.Code != http.StatusCreated {
+		t.Fatalf("create CPU room: %d", created.Code)
+	}
+	var credentials map[string]string
+	if err := json.NewDecoder(created.Body).Decode(&credentials); err != nil {
+		t.Fatal(err)
+	}
+	joined := httptest.NewRecorder()
+	handler.ServeHTTP(joined, httptest.NewRequest(http.MethodPost, "/api/rooms/"+credentials["roomId"]+"/join", nil))
+	if joined.Code != http.StatusConflict {
+		t.Fatalf("CPU room accepted second player: %d", joined.Code)
+	}
+	r := newCPURoom()
+	if _, p := r.playerFor(""); p != nil {
+		t.Fatal("CPU accepted empty token")
+	}
+	r.players[0].conn = &websocket.Conn{}
+	if state := r.snapshot(0, ""); state.Ready || state.Mode != "cpu" {
+		t.Fatalf("CPU room started before calibration: %+v", state)
+	}
+	now := time.Now()
+	if r.apply(1, "left_punch", now) || r.players[0].hp != 100 {
+		t.Fatal("CPU attacked before calibration")
+	}
+	if !r.setCPUReady(0, true) || !r.snapshot(0, "").Ready {
+		t.Fatal("CPU room did not start")
+	}
+	if !r.apply(0, "left_punch", now) || r.players[1].hp != 90 {
+		t.Fatal("player punch did not damage CPU")
+	}
+	if !r.apply(0, "guard", now) || !r.apply(1, "left_punch", now) || r.players[0].hp != 100 {
+		t.Fatal("player guard did not block CPU")
+	}
+	if !r.apply(0, "neutral", now) || !r.apply(1, "right_punch", now.Add(time.Second)) || r.players[0].hp != 90 {
+		t.Fatal("CPU punch did not damage player")
+	}
+	if !r.setCPUReady(0, false) || r.snapshot(0, "").Ready || r.apply(1, "left_punch", now.Add(2*time.Second)) {
+		t.Fatal("CPU room did not pause")
+	}
+}
+
+func TestCPUWebSocketStartsAfterReady(t *testing.T) {
+	testServer := httptest.NewServer(newServer())
+	defer testServer.Close()
+	response, err := http.Post(testServer.URL+"/api/cpu/rooms", "application/json", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	var credentials map[string]string
+	if err := json.NewDecoder(response.Body).Decode(&credentials); err != nil {
+		t.Fatal(err)
+	}
+	wsURL := strings.Replace(testServer.URL, "http://", "ws://", 1) + "/api/rooms/" + credentials["roomId"] + "/ws?token=" + credentials["token"]
+	conn, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	var state gameState
+	if err := conn.ReadJSON(&state); err != nil {
+		t.Fatal(err)
+	}
+	if state.Ready || state.HP[0] != 100 {
+		t.Fatalf("CPU began before ready: %+v", state)
+	}
+	if err := conn.WriteJSON(map[string]any{"type": "ready", "ready": true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		if err := conn.ReadJSON(&state); err != nil {
+			t.Fatal(err)
+		}
+		if state.HP[0] < 100 {
+			if !state.Ready || state.Mode != "cpu" {
+				t.Fatalf("invalid CPU attack state: %+v", state)
+			}
+			return
+		}
 	}
 }

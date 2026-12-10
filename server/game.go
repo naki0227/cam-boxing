@@ -20,11 +20,13 @@ type player struct {
 }
 
 type room struct {
-	mu      sync.Mutex
-	id      string
-	players [2]*player
-	ended   bool
-	updated time.Time
+	mu       sync.Mutex
+	id       string
+	players  [2]*player
+	cpu      bool
+	cpuReady bool
+	ended    bool
+	updated  time.Time
 }
 
 type gameState struct {
@@ -36,6 +38,7 @@ type gameState struct {
 	Ended   bool      `json:"ended"`
 	Winner  int       `json:"winner"`
 	Event   string    `json:"event,omitempty"`
+	Mode    string    `json:"mode"`
 }
 
 func randomID(size int) string {
@@ -52,6 +55,13 @@ func newRoom() *room {
 	return r
 }
 
+func newCPURoom() *room {
+	r := newRoom()
+	r.cpu = true
+	r.players[1] = &player{hp: 100, stance: "neutral"}
+	return r
+}
+
 func (r *room) join() (string, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -65,7 +75,7 @@ func (r *room) join() (string, error) {
 
 func (r *room) playerFor(token string) (int, *player) {
 	for i, p := range r.players {
-		if p != nil && p.token == token {
+		if p != nil && p.token != "" && p.token == token {
 			return i, p
 		}
 	}
@@ -74,7 +84,11 @@ func (r *room) playerFor(token string) (int, *player) {
 
 func (r *room) snapshot(slot int, event string) gameState {
 	state := gameState{Type: "state", You: slot, Winner: -1, Event: event, Ended: r.ended}
-	state.Ready = r.players[0] != nil && r.players[1] != nil && r.players[0].conn != nil && r.players[1].conn != nil
+	state.Mode = "pvp"
+	if r.cpu {
+		state.Mode = "cpu"
+	}
+	state.Ready = r.players[0] != nil && r.players[1] != nil && r.players[0].conn != nil && ((!r.cpu && r.players[1].conn != nil) || (r.cpu && r.cpuReady))
 	for i, p := range r.players {
 		if p != nil {
 			state.HP[i] = p.hp
@@ -90,7 +104,7 @@ func (r *room) snapshot(slot int, event string) gameState {
 func (r *room) apply(slot int, action string, now time.Time) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.ended || slot < 0 || slot > 1 || r.players[slot] == nil || r.players[slot].conn == nil {
+	if r.ended || (r.cpu && !r.cpuReady) || slot < 0 || slot > 1 || r.players[slot] == nil || (r.players[slot].conn == nil && !(r.cpu && slot == 1)) {
 		return false
 	}
 	p := r.players[slot]
@@ -99,7 +113,7 @@ func (r *room) apply(slot int, action string, now time.Time) bool {
 	case "neutral", "guard", "duck", "weave_left", "weave_right":
 		p.stance = action
 	case "left_punch", "right_punch":
-		if other == nil || other.conn == nil || now.Sub(p.lastPunch) < 450*time.Millisecond {
+		if other == nil || (other.conn == nil && !(r.cpu && slot == 0)) || now.Sub(p.lastPunch) < 450*time.Millisecond {
 			return false
 		}
 		p.lastPunch = now
@@ -115,6 +129,20 @@ func (r *room) apply(slot int, action string, now time.Time) bool {
 		return false
 	}
 	r.updated = now
+	return true
+}
+
+func (r *room) setCPUReady(slot int, ready bool) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !r.cpu || slot != 0 || r.players[0].conn == nil || r.ended {
+		return false
+	}
+	r.cpuReady = ready
+	if !ready {
+		r.players[0].stance = "neutral"
+		r.players[1].stance = "neutral"
+	}
 	return true
 }
 

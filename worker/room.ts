@@ -77,7 +77,7 @@ export class BoxingRoom extends DurableObject {
     return { status: 200, roomId: room.id, token };
   }
 
-  async fetch(request: Request): Promise<Response> {
+  fetch(request: Request): Response {
     const room = this.load();
     if (!room || room.expiresAt <= Date.now()) {
       return new Response("room not found", { status: 404 });
@@ -185,6 +185,8 @@ export class BoxingRoom extends DurableObject {
         apply(room, 1, action, now, connected);
         this.save(room);
         this.broadcast(room, action);
+        await this.schedule(room);
+        return;
       }
       this.save(room);
     }

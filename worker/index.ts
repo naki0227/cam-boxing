@@ -3,7 +3,7 @@ export { BoxingRoom } from "./room";
 export default {
   async fetch(
     request: Request,
-    _env: unknown,
+    env: Env,
     ctx: ExecutionContext,
   ): Promise<Response> {
     const url = new URL(request.url);
@@ -13,6 +13,14 @@ export default {
     }
     if (url.pathname === "/api/health" && request.method === "GET") {
       return new Response(null, { status: 204 });
+    }
+    const key = request.headers.get("CF-Connecting-IP") ?? "local";
+    const { success } = await env.ROOM_LIMIT.limit({ key });
+    if (!success) {
+      return new Response("too many requests", {
+        status: 429,
+        headers: { "Retry-After": "60" },
+      });
     }
     const rooms = ctx.exports.BoxingRoom;
     if (

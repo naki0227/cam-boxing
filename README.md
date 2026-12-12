@@ -39,6 +39,8 @@ http://localhost:5173 を開き、カメラを起動します。顔と両肩、�
 
 Cloudflare Workers Free と `boxing.enludus.com` のカスタムドメインを想定します。Cloudflare CLI で `npx cf auth login` を実行し、無料プランとドメイン管理権限を確認してください。CI成功・公開前のTODO確認後に `npm run deploy` を実行します。Go版のセッションは引き継ぎません。
 
+GitHub Actionsからの自動公開は既定で無効です。無料プラン確認後、リポジトリ変数 `ENABLE_CLOUDFLARE_DEPLOY=true`、`CLOUDFLARE_ACCOUNT_ID` とSecret `CLOUDFLARE_API_TOKEN` を設定すると、mainへのpush時にWeb/GoのCIを通過したビルドを公開します。トークン値はコードに記録しません。
+
 ## 検証
 
 ```sh

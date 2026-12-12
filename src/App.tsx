@@ -1,5 +1,12 @@
 import { finisher } from "./motion";
-import { League, Command, Replay, roar, type Clip } from "./Showtime";
+import {
+  League,
+  Command,
+  Replay,
+  roar,
+  swingSound,
+  type Clip,
+} from "./Showtime";
 import { Rush } from "./Rush";
 import { useEffect, useRef, useState } from "react";
 import type { NormalizedLandmark } from "@mediapipe/tasks-vision";
@@ -384,10 +391,20 @@ export default function App() {
         : "判定";
   const ownStrike = game?.strikes?.[game.you];
   const enemyStrike = game?.strikes?.[1 - game.you];
+  const previousAttacks = useRef([0, 0]);
   useEffect(() => {
     const ctx = audio.current;
-    if (!ctx || (!ownStrike?.seq && !enemyStrike?.seq)) return;
-    const t = ctx.currentTime + 0.12;
+    const [lastOwn, lastEnemy] = previousAttacks.current;
+    previousAttacks.current = [ownStrike?.seq ?? 0, enemyStrike?.seq ?? 0];
+    if (!ctx) return;
+    const latest =
+      ownStrike?.seq && lastOwn !== ownStrike.seq
+        ? ownStrike
+        : enemyStrike?.seq && lastEnemy !== enemyStrike.seq
+          ? enemyStrike
+          : null;
+    if (latest) swingSound(ctx, latest);
+    const t = ctx.currentTime + (latest?.special ? 0.177 : 0.123);
     function note(freq: number, duration: number, start: number) {
       if (!ctx) return;
       const oscillator = ctx.createOscillator(),
@@ -403,7 +420,8 @@ export default function App() {
       oscillator.start(start);
       oscillator.stop(start + duration);
     }
-    note(192, 0.24, t);
+    if (latest?.hit)
+      note(latest.special ? 138 : 192, latest.special ? 0.42 : 0.24, t);
     if (game?.ended) {
       note(930, 0.96, t + 0.22);
       note(1360, 0.85, t + 0.23);

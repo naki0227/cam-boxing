@@ -1386,3 +1386,39 @@ a {
 .rush .pad.charged strong {
   color: #ffda77;
 }
+.game-panel::before {
+  background:
+    radial-gradient(ellipse at 50% 46%, transparent 38%, #01000c70 100%),
+    linear-gradient(#05031288, transparent 30%, transparent 74%, #050312b5);
+}
+.impact.land b {
+  font-size: 1.6em;
+  -webkit-text-stroke: 1px #3d1307;
+  text-shadow:
+    3px 4px #8c2510,
+    0 0 18px #ed4b15;
+}
+.impact.land strong {
+  background: linear-gradient(102deg, #240813ed, #18020a99);
+  border-left: 5px solid #ff432f;
+  padding: 2px 12px;
+}
+.finish {
+  animation-delay: 0.58s;
+  background: linear-gradient(
+    165deg,
+    transparent 29%,
+    #190208d9 29%,
+    #070614c9 70%,
+    transparent 70%
+  );
+}
+@media (max-width: 600px) {
+  .impact {
+    right: 4%;
+    top: 43%;
+  }
+  .impact.land b {
+    font-size: 1.35em;
+  }
+}

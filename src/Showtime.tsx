@@ -238,3 +238,45 @@ export function roar(ctx: AudioContext) {
   noise.connect(filter).connect(volume).connect(ctx.destination);
   noise.start();
 }
+
+// Layer the rush of air with an impact transient. The same envelope is used
+// for a blocked swing, with the low end removed.
+export function swingSound(ctx: AudioContext, strike: Strike) {
+  const t = ctx.currentTime;
+  const impact = t + (strike.special ? 0.177 : 0.123);
+  const count = Math.floor(ctx.sampleRate * 0.6);
+  const buffer = ctx.createBuffer(1, count, ctx.sampleRate);
+  const samples = buffer.getChannelData(0);
+  for (let i = 0; i < count; i++) samples[i] = Math.random() * 2 - 1;
+  function sweep(
+    at: number,
+    from: number,
+    to: number,
+    duration: number,
+    volume: number,
+  ) {
+    const source = ctx.createBufferSource(),
+      filter = ctx.createBiquadFilter(),
+      gain = ctx.createGain();
+    source.buffer = buffer;
+    filter.type = "bandpass";
+    filter.frequency.setValueAtTime(from, at);
+    filter.frequency.exponentialRampToValueAtTime(to, at + duration);
+    gain.gain.setValueAtTime(0.0001, at);
+    gain.gain.linearRampToValueAtTime(volume, at + duration * 0.18);
+    gain.gain.exponentialRampToValueAtTime(0.0001, at + duration);
+    source.connect(filter).connect(gain).connect(ctx.destination);
+    source.start(at);
+    source.stop(at + duration);
+  }
+  sweep(t, 310, 2200, 0.165, 0.09);
+  if (!strike.hit) return;
+  sweep(impact, 2250, 210, 0.105, 0.32);
+  if (strike.special) {
+    if (strike.move.endsWith("upper")) sweep(impact, 160, 2500, 0.57, 0.38);
+    else if (strike.move.endsWith("hook")) sweep(impact, 1900, 170, 0.47, 0.28);
+    else
+      for (let i = 0; i < 5; i++)
+        sweep(impact + i * 0.05, 5800, 880, 0.08, 0.16 - i * 0.022);
+  }
+}

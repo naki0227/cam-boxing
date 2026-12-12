@@ -501,7 +501,12 @@ export function Arena(props: Props) {
               ctx.fillText(finisher(finishMove), 18, height - 24, width - 36);
             ctx.shadowBlur = 0;
           }
-          frames.push({ canvas, time });
+          frames.push({
+            canvas,
+            time,
+            own: since <= 110 ? current.strike : undefined,
+            enemy: time - enemyAt <= 110 ? current.incoming : undefined,
+          });
         }
         if (finishAt && time - finishAt >= 930 && frames.length) {
           delivered = true;

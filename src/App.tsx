@@ -1,12 +1,6 @@
+import { useSound } from "./useSound";
 import { finisher } from "./motion";
-import {
-  League,
-  Command,
-  Replay,
-  roar,
-  swingSound,
-  type Clip,
-} from "./Showtime";
+import { League, Command, Replay, type Clip } from "./Showtime";
 import { Rush } from "./Rush";
 import { useEffect, useRef, useState } from "react";
 import type { NormalizedLandmark } from "@mediapipe/tasks-vision";
@@ -59,8 +53,9 @@ export default function App() {
   const hold = useRef(new Hold());
   const [paused, setPaused] = useState(false);
   const [clip, setClip] = useState<Clip>([]);
-  const [sound, setSound] = useState(false);
-  const audio = useRef<AudioContext | null>(null);
+  const mixer = useSound();
+  const { audio, scene, sound, toggle } = mixer;
+
   const [handsFree, setHandsFree] = useState(false);
   const [rushWait, setRushWait] = useState<"start" | "again" | null>(null);
   const rushStart = useRef<() => void>(() => {});
@@ -116,7 +111,6 @@ export default function App() {
     document.addEventListener("visibilitychange", hidden);
     return () => {
       document.removeEventListener("visibilitychange", hidden);
-      void audio.current?.close();
     };
   }, []);
   function send(action: Action) {
@@ -393,43 +387,31 @@ export default function App() {
   const enemyStrike = game?.strikes?.[1 - game.you];
   const previousAttacks = useRef([0, 0]);
   useEffect(() => {
-    const ctx = audio.current;
-    const [lastOwn, lastEnemy] = previousAttacks.current;
+    if (arena)
+      scene.current = game?.ended
+        ? "result"
+        : game?.ready
+          ? game.seconds <= 5
+            ? "final"
+            : "fight"
+          : "menu";
+  }, [game?.ready, game?.seconds, game?.ended, arena, scene]);
+  useEffect(() => {
+    if (sound && game?.ready && !game.ended) audio.current?.bell();
+  }, [game?.round, game?.ready]);
+  useEffect(() => {
+    const [a, b] = previousAttacks.current;
     previousAttacks.current = [ownStrike?.seq ?? 0, enemyStrike?.seq ?? 0];
-    if (!ctx) return;
-    const latest =
-      ownStrike?.seq && lastOwn !== ownStrike.seq
-        ? ownStrike
-        : enemyStrike?.seq && lastEnemy !== enemyStrike.seq
-          ? enemyStrike
-          : null;
-    if (latest) swingSound(ctx, latest);
-    const t = ctx.currentTime + (latest?.special ? 0.177 : 0.123);
-    function note(freq: number, duration: number, start: number) {
-      if (!ctx) return;
-      const oscillator = ctx.createOscillator(),
-        gain = ctx.createGain();
-      oscillator.frequency.setValueAtTime(freq, start);
-      oscillator.frequency.exponentialRampToValueAtTime(
-        freq > 700 ? freq * 0.99 : 42,
-        start + duration,
-      );
-      gain.gain.setValueAtTime(0.14, start);
-      gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
-      oscillator.connect(gain).connect(ctx.destination);
-      oscillator.start(start);
-      oscillator.stop(start + duration);
-    }
-    if (latest?.hit)
-      note(latest.special ? 138 : 192, latest.special ? 0.42 : 0.24, t);
-    if (game?.ended) {
-      note(930, 0.96, t + 0.22);
-      note(1360, 0.85, t + 0.23);
-    }
+    if (!sound) return;
+    const score = audio.current;
+    if (!score) return;
+    if (ownStrike?.seq && ownStrike.seq !== a) score.punch(ownStrike);
+    if (enemyStrike?.seq && enemyStrike.seq !== b) score.punch(enemyStrike);
+    if (game?.ended)
+      score.finish(game.winner === game.you, score.ctx.currentTime + 0.29);
   }, [ownStrike?.seq, enemyStrike?.seq, game?.ended]);
   useEffect(() => {
-    const ctx = audio.current;
-    if (!ctx) return;
+    if (!sound || !audio.current) return;
     const line = game?.ended
       ? game.winner === -1
         ? "引き分け！"
@@ -444,7 +426,7 @@ export default function App() {
             ? "スリーコンボ！"
             : "";
     if (!line) return;
-    roar(ctx);
+    if (!game?.ended) audio.current.crowd();
     if ("speechSynthesis" in window) {
       const voice = new SpeechSynthesisUtterance(line);
       voice.lang = "ja-JP";
@@ -456,6 +438,9 @@ export default function App() {
   const active = cameraStatus !== "停止中";
   return (
     <main className={arena ? "shell ringside" : "lobby"}>
+      {mixer.failed && (
+        <p role="alert">このブラウザでは音声を開始できませんでした。</p>
+      )}
       <header className="mast">
         <a className="logo" href="/" aria-label="Cam Boxing ホーム">
           <i />
@@ -476,6 +461,7 @@ export default function App() {
       </header>
       {!arena && (
         <Rush
+          mixer={mixer}
           progress={progress}
           setWait={setRushWait}
           launch={rushStart}
@@ -615,6 +601,8 @@ export default function App() {
             </section>
             {game?.ended && clip.length > 0 && (
               <Replay
+                audio={audio}
+                enabled={sound}
                 frames={clip}
                 title={finishTitle + " · " + matchMessage}
               />
@@ -639,16 +627,10 @@ export default function App() {
               <button
                 className="secondary"
                 aria-pressed={sound}
-                onClick={() => {
-                  if (sound) {
-                    window.speechSynthesis?.cancel();
-                    void audio.current?.close();
-                    audio.current = null;
-                  } else audio.current = new AudioContext();
-                  setSound(!sound);
-                }}
+                data-sound
+                onClick={toggle}
               >
-                実況・効果音 {sound ? "ON" : "OFF"}
+                BGM・実況・効果音 {sound ? "ON" : "OFF"}
               </button>
               <span>
                 肩ごと左右に移動 → ステップ ／ 頭だけ傾ける → ウィーブ

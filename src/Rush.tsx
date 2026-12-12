@@ -1,3 +1,4 @@
+import type { useSound } from "./useSound";
 import { finisher } from "./motion";
 import { moves, type Action } from "./motion";
 import { saveResult } from "./resultCard";
@@ -43,6 +44,7 @@ function Icon({ camera = false }: { camera?: boolean }) {
   );
 }
 export function Rush({
+  mixer,
   punch,
   progress,
   launch,
@@ -50,6 +52,7 @@ export function Rush({
   calibrated,
   stop,
 }: {
+  mixer: ReturnType<typeof useSound>;
   punch: RefObject<(move: Action) => void>;
   progress: number;
   launch: RefObject<() => void>;
@@ -65,8 +68,21 @@ export function Rush({
   const [record, setRecord] = useState(false);
   const [left, setLeft] = useState(15);
   const [copy, setCopy] = useState("");
-  const [sound, setSound] = useState(false);
-  const audio = useRef<AudioContext | null>(null);
+  const { audio, sound, scene, toggle } = mixer;
+  const muted = useRef(!sound);
+  useEffect(() => {
+    muted.current = !sound;
+  }, [sound]);
+  useEffect(() => {
+    scene.current =
+      phase === "done"
+        ? "result"
+        : phase === "play" && left <= 15
+          ? left <= 5
+            ? "final"
+            : "fight"
+          : "menu";
+  }, [scene, phase, left]);
   const end = useRef(0);
   const score = useRef(0);
   const cam = mode === "cam";
@@ -82,28 +98,12 @@ export function Rush({
       "でこの記録を超えられる？ #CamBoxing #15秒ラッシュ",
     url,
   });
-  function tone(hz: number, duration: number) {
-    const ctx = audio.current;
-    if (!ctx) return;
-    const osc = ctx.createOscillator(),
-      gain = ctx.createGain(),
-      t = ctx.currentTime;
-    osc.frequency.setValueAtTime(hz, t);
-    osc.frequency.exponentialRampToValueAtTime(
-      hz > 500 ? hz * 0.98 : 45,
-      t + duration,
-    );
-    gain.gain.setValueAtTime(0.13, t);
-    gain.gain.exponentialRampToValueAtTime(0.001, t + duration);
-    osc.connect(gain).connect(ctx.destination);
-    osc.start();
-    osc.stop(t + duration);
-  }
-  function hit() {
+  function hit(move: Action = "left_punch", special = false) {
     const now = performance.now();
     if (now >= end.current - 15000 && now < end.current) {
       setCount(++score.current);
-      tone(150 + (score.current % 10) * 10, 0.11);
+      if (!muted.current)
+        audio.current?.punch({ move, hit: true, special }, undefined, true);
     }
   }
   useEffect(() => {
@@ -119,19 +119,21 @@ export function Rush({
         const special = move !== "left_punch" && jabs === 2;
         jabs = move === "left_punch" ? Math.min(jabs + 1, 2) : 0;
         setCharged(special);
-        if (special) tone(930, 0.5);
+
         setLast(move);
-        hit();
+        hit(move, special);
       };
     let last = 19;
     const timer = setInterval(() => {
       const ms = end.current - performance.now();
       const seconds = Math.ceil(ms / 1000);
-      if (seconds !== last && (seconds >= 15 || seconds <= 3))
-        tone(
-          seconds <= 0 ? 1100 : seconds === 15 ? 880 : 650,
-          seconds <= 0 ? 0.8 : 0.16,
-        );
+      if (seconds !== last && !muted.current) {
+        if (seconds === 15) audio.current?.bell();
+        else if (seconds > 15 || (seconds > 0 && seconds <= 3))
+          audio.current?.cue(650);
+        else if (seconds <= 0)
+          audio.current?.finish(score.current > best(mode));
+      }
       last = seconds;
       setLeft(Math.max(0, Math.ceil(ms / 100) / 10));
       if (ms <= 0) {
@@ -205,38 +207,29 @@ export function Rush({
     );
   return (
     <section className={"rush " + phase}>
-      {phase !== "play" && (
-        <button
-          className="audio"
-          aria-pressed={sound}
-          onClick={() => {
-            if (sound) {
-              void audio.current?.close();
-              audio.current = null;
-            } else {
-              audio.current = new AudioContext();
-              tone(880, 0.18);
-            }
-            setSound(!sound);
-          }}
+      <button
+        className="audio"
+        data-sound
+        aria-label="BGM・効果音"
+        aria-pressed={sound}
+        onClick={toggle}
+      >
+        <svg
+          width="18"
+          height="18"
+          viewBox="0 0 20 20"
+          stroke="currentColor"
+          strokeWidth="1.7"
+          fill="none"
+          aria-hidden="true"
         >
-          <svg
-            width="18"
-            height="18"
-            viewBox="0 0 20 20"
-            stroke="currentColor"
-            strokeWidth="1.7"
-            fill="none"
-            aria-hidden="true"
-          >
-            <path d="M2 8h3l5-4v12l-5-4H2Z" />
-            <path
-              d={sound ? "M13 7q3 3 0 6M16 4q5 6 0 12" : "M13 8l5 5m0-5-5 5"}
-            />
-          </svg>
-          {sound ? "ON" : "OFF"}
-        </button>
-      )}
+          <path d="M2 8h3l5-4v12l-5-4H2Z" />
+          <path
+            d={sound ? "M13 7q3 3 0 6M16 4q5 6 0 12" : "M13 8l5 5m0-5-5 5"}
+          />
+        </svg>
+        {sound ? "ON" : "OFF"}
+      </button>
       {phase === "idle" && (
         <>
           <div className="hero">
@@ -325,7 +318,7 @@ export function Rush({
                 Math.min(left / 15, 1) * 360 +
                 "deg,#ffffff26 0deg)",
             }}
-            onClick={hit}
+            onClick={() => hit()}
           >
             <strong key={left > 15 ? Math.ceil(left) : count}>
               {left > 15 ? Math.ceil(left - 15) : count}

@@ -1,9 +1,10 @@
 import { defineConfig, exports } from "cf/config";
+import * as entrypoint from "./worker/index.ts" with { type: "cf-worker" };
 
 export default defineConfig({
   worker: {
     name: "cam-boxing",
-    entrypoint: "./worker/index.ts",
+    entrypoint,
     compatibilityDate: "2026-12-12",
     domains: ["boxing.enludus.com"],
     workersDev: false,

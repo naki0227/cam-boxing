@@ -1,3 +1,4 @@
+import { fighters, type Fighter } from "./fighters";
 import * as T from "three";
 
 const paint = (color: number, roughness = 0.56, metalness = 0) =>
@@ -61,17 +62,24 @@ function line(parent: T.Object3D, mat: Mat, r: number, points: number[][]) {
   return piece(parent, new T.TubeGeometry(path, 14, r, 6, false), mat);
 }
 
-export function glove(parent: T.Object3D, sign: number, own: boolean) {
+export function glove(
+  parent: T.Object3D,
+  sign: number,
+  own: boolean,
+  id: Fighter,
+) {
+  const f = fighters[id];
   const root = new T.Group(),
     shell = new T.Group();
   parent.add(root);
   root.add(shell);
   const size = own ? 0.292 : 0.18;
   shell.scale.set(sign * size, size, size);
-  const hide = paint(own ? 0xbd1022 : 0x1552bf, 0.31, 0.09);
-  const dark = paint(own ? 0x520817 : 0x061738, 0.45);
+  const hide = paint(f.color, 0.31, 0.09);
+  const dark = paint(f.color, 0.45);
+  dark.color.multiplyScalar(0.16);
   const cuff = paint(0x111521, 0.4);
-  const piping = paint(own ? 0xffaf77 : 0xffca68, 0.34, 0.18);
+  const piping = paint(f.trim, 0.34, 0.18);
   const ivory = paint(0xfff9ed, 0.4);
   piece(
     shell,
@@ -152,7 +160,9 @@ export function glove(parent: T.Object3D, sign: number, own: boolean) {
   return root;
 }
 
-export function boxer(parent: T.Scene) {
+export function boxer(parent: T.Scene, id: Fighter) {
+  const f = fighters[id],
+    hair = paint(f.hair);
   const root = new T.Group(),
     torso = new T.Group(),
     head = new T.Group();
@@ -161,13 +171,14 @@ export function boxer(parent: T.Scene) {
   torso.add(head);
   torso.position.y = 1;
   head.position.set(0, 1.03, 0.105);
-  const skin = paint(0xb96943),
-    shade = paint(0x783621),
+  const skin = paint(f.skin),
+    shade = paint(f.skin),
     navy = paint(0x0c172e, 0.51),
-    gold = paint(0xffb642, 0.33, 0.36),
+    gold = paint(f.trim, 0.33, 0.36),
     black = paint(0x0b0b15),
     white = paint(0xf8eee3),
-    blue = paint(0x153d79);
+    blue = paint(f.color);
+  shade.color.multiplyScalar(0.4);
   piece(
     torso,
     loft([
@@ -292,7 +303,7 @@ export function boxer(parent: T.Scene) {
       [0.259, 0.173, 0.168],
       [0.281, 0.008, 0.008],
     ]),
-    black,
+    hair,
   );
   piece(
     head,
@@ -310,22 +321,117 @@ export function boxer(parent: T.Scene) {
     ]),
     gold,
   );
-  for (let i = 0; i < 15; i++) {
-    const a = i * 2.4;
-    const lock = oval(
-      head,
-      black,
-      0.148 * Math.sin(a),
-      0.225 + 0.03 * Math.sin(3 * a),
-      0.145 * Math.cos(a),
-      0.069,
-      0.13,
-      0.074,
-    );
-    lock.rotation.z = 0.38 - 0.44 * Math.sin(a);
-    lock.rotation.x = 0.44 * Math.cos(a);
+  if (id === "kai" || id === "oni")
+    for (let i = 0; i < 15; i++) {
+      const a = i * 2.4;
+      const lock = oval(
+        head,
+        hair,
+        0.148 * Math.sin(a),
+        0.225 + 0.03 * Math.sin(3 * a),
+        0.145 * Math.cos(a),
+        0.069,
+        0.13,
+        0.074,
+      );
+      lock.rotation.z = 0.38 - 0.44 * Math.sin(a);
+      lock.rotation.x = 0.44 * Math.cos(a);
+    }
+
+  if (id === "ren") {
+    oval(head, blue, 0, 0.275, -0.083, 0.092, 0.055, 0.09);
+    oval(head, hair, 0, 0.34, -0.122, 0.119, 0.093, 0.11);
+    for (const side of [-1, 1])
+      oval(
+        head,
+        hair,
+        0.188 * side,
+        0.092,
+        0.094,
+        0.039,
+        0.152,
+        0.044,
+      ).rotation.z = 0.19 * side;
   }
-  const gloves = [glove(torso, -1, false), glove(torso, 1, false)];
+  if (id === "oni" || id === "vex") {
+    piece(
+      head,
+      loft([
+        [-0.212, 0.083, 0.107, 0.059],
+        [-0.13, 0.177, 0.17, 0.04],
+        [-0.036, 0.21, 0.21, 0.026],
+        [-0.012, 0.188, 0.201, 0.024],
+      ]),
+      navy,
+    );
+    for (const side of [-1, 1]) {
+      line(head, blue, 0.014, [
+        [0, -0.135, 0.213],
+        [side * 0.089, -0.08, 0.223],
+        [side * 0.176, -0.041, 0.165],
+      ]);
+      if (id === "oni") {
+        piece(
+          head,
+          new T.ConeGeometry(0.059, 0.227, 10),
+          gold,
+          side * 0.145,
+          0.245,
+          0.167,
+        ).rotation.z = -side * 0.36;
+        piece(
+          head,
+          new T.ConeGeometry(0.022, 0.081, 8),
+          white,
+          side * 0.067,
+          -0.079,
+          0.226,
+        );
+      }
+    }
+    if (id === "vex") {
+      piece(
+        head,
+        loft([
+          [-0.01, 0.218, 0.219, 0.022],
+          [0.083, 0.223, 0.222, 0.02],
+        ]),
+        black,
+      );
+      const neon = paint(f.trim);
+      neon.emissive.setHex(f.trim);
+      line(head, neon, 0.009, [
+        [-0.18, 0.052, 0.176],
+        [-0.117, 0.041, 0.222],
+        [0, 0.015, 0.251],
+        [0.117, 0.041, 0.222],
+        [0.18, 0.052, 0.176],
+      ]);
+    }
+  }
+  if (id === "sol") {
+    piece(
+      head,
+      loft([
+        [0.153, 0.226, 0.225],
+        [0.216, 0.224, 0.225],
+      ]),
+      gold,
+    );
+    for (let i = 0; i < 10; i++) {
+      const angle = (i * Math.PI) / 5;
+      piece(
+        head,
+        new T.ConeGeometry(0.065, i === 0 ? 0.203 : 0.145, 5),
+        gold,
+        0.19 * Math.sin(angle),
+        0.259,
+        0.19 * Math.cos(angle),
+      );
+    }
+    piece(head, new T.OctahedronGeometry(0.043), blue, 0, 0.19, 0.23);
+  }
+  const gloves = [glove(torso, -1, false, id), glove(torso, 1, false, id)];
   const up = new T.Vector3(0, 1, 0),
     dir = new T.Vector3();
   function align(mesh: T.Mesh, a: T.Vector3, b: T.Vector3) {

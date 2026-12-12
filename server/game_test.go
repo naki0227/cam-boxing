@@ -60,7 +60,7 @@ func TestConcurrentJoinHasOneWinner(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, err := r.join()
+			_, err := r.joinAs("ren")
 			results <- err == nil
 		}()
 	}
@@ -79,7 +79,7 @@ func TestConcurrentJoinHasOneWinner(t *testing.T) {
 
 func TestAuthoritativeDamageAndGuard(t *testing.T) {
 	r := newRoom()
-	if _, err := r.join(); err != nil {
+	if _, err := r.joinAs("ren"); err != nil {
 		t.Fatal(err)
 	}
 	r.players[0].conn = &websocket.Conn{}
@@ -215,6 +215,28 @@ func TestDirectionalDefense(t *testing.T) {
 		s := r.snapshot(0, "")
 		if s.Strikes[1].Seq != 1 || s.Strikes[1].Move != tc.move || s.Strikes[1].Hit != tc.hit || (s.HP[0] == 90) != tc.hit {
 			t.Fatal(tc, s)
+		}
+	}
+}
+
+func TestFighterSelection(t *testing.T) {
+	for _, name := range []string{"ren", "oni", "vex", "sol", "invalid", ""} {
+		req := httptest.NewRequest("POST", "/api/cpu/rooms?fighter="+name, nil)
+		s := &server{rooms: make(map[string]*room)}
+		res := httptest.NewRecorder()
+		s.createCPU(res, req)
+		var data map[string]string
+		if err := json.NewDecoder(res.Body).Decode(&data); err != nil {
+			t.Fatal(err)
+		}
+		r := s.get(data["roomId"])
+		pair := r.snapshot(0, "").Fighters
+		expected := name
+		if name == "" || name == "invalid" {
+			expected = "kai"
+		}
+		if pair[0] != expected || pair[1] == "" || pair[1] == expected {
+			t.Fatalf("unexpected fighters for %q: %v", name, pair)
 		}
 	}
 }

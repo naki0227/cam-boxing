@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"math/rand/v2"
 	"net/http"
 	"net/url"
 	"strings"
@@ -43,12 +44,29 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 	_ = json.NewEncoder(w).Encode(value)
 }
 
-func (s *server) create(w http.ResponseWriter, _ *http.Request) {
-	s.storeRoom(w, newRoom())
-}
+var roster = [...]string{"kai", "ren", "oni", "vex", "sol"}
 
-func (s *server) createCPU(w http.ResponseWriter, _ *http.Request) {
-	s.storeRoom(w, newCPURoom())
+// Fighter IDs only affect appearance. Unlock progress stays on the device.
+func fighterIndex(req *http.Request) int {
+	id := req.URL.Query().Get("fighter")
+	for i, name := range roster {
+		if name == id {
+			return i
+		}
+	}
+	return 0
+}
+func (s *server) create(w http.ResponseWriter, req *http.Request) {
+	r := newRoom()
+	r.players[0].fighter = roster[fighterIndex(req)]
+	s.storeRoom(w, r)
+}
+func (s *server) createCPU(w http.ResponseWriter, req *http.Request) {
+	r := newCPURoom()
+	i := fighterIndex(req)
+	r.players[0].fighter = roster[i]
+	r.players[1].fighter = roster[(i+1+rand.IntN(len(roster)-1))%len(roster)]
+	s.storeRoom(w, r)
 }
 
 func (s *server) storeRoom(w http.ResponseWriter, r *room) {
@@ -64,7 +82,7 @@ func (s *server) join(w http.ResponseWriter, req *http.Request) {
 		http.Error(w, "room not found", http.StatusNotFound)
 		return
 	}
-	token, err := r.join()
+	token, err := r.joinAs(roster[fighterIndex(req)])
 	if err != nil {
 		http.Error(w, "room is full", http.StatusConflict)
 		return

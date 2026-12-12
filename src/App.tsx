@@ -1,3 +1,5 @@
+import { Roster, useRoster } from "./Roster";
+import { fighters, type Fighter } from "./fighters";
 import { FightPad } from "./FightPad";
 import { isPunch } from "./input";
 import { useSound } from "./useSound";
@@ -35,6 +37,7 @@ export type Strike = {
 };
 type Game = {
   round: number;
+  fighters?: [Fighter, Fighter];
   seconds: number;
   ranked: boolean;
   reason: string;
@@ -51,6 +54,7 @@ type Game = {
   event: string;
 };
 export default function App() {
+  const roster = useRoster();
   const [manual, setManual] = useState(true);
   const [pending, setPending] = useState(false);
   const [copied, setCopied] = useState("");
@@ -165,6 +169,12 @@ export default function App() {
       if (socket.current !== ws) return;
       const next = JSON.parse(message.data) as Game;
       if (next.type === "state") {
+        if (next.ended)
+          roster.result(
+            credentials.roomId,
+            next.reason,
+            next.winner === next.you,
+          );
         setGame(next);
         setMode(next.mode);
         modeRef.current = next.mode;
@@ -191,7 +201,9 @@ export default function App() {
             : choice === "create"
               ? "/api/rooms"
               : `/api/rooms/${encodeURIComponent(roomId)}/join`;
-      const response = await fetch(endpoint, { method: "POST" });
+      const response = await fetch(endpoint + "?fighter=" + roster.selected, {
+        method: "POST",
+      });
       if (!response.ok)
         throw new Error(
           response.status === 409
@@ -214,6 +226,7 @@ export default function App() {
       }
       window.scrollTo(0, 0);
       setClip([]);
+      roster.reset();
       setGame(null);
       setMode(choice === "cpu" ? "cpu" : "pvp");
       modeRef.current = choice === "cpu" ? "cpu" : "pvp";
@@ -419,6 +432,8 @@ export default function App() {
       : game?.reason === "FORFEIT"
         ? "不戦勝"
         : "判定";
+  const player = game?.fighters?.[game.you] || roster.selected;
+  const rival = game ? game.fighters?.[1 - game.you] || "ren" : roster.preview;
   const ownStrike = game?.strikes?.[game.you];
   const enemyStrike = game?.strikes?.[1 - game.you];
   const previousAttacks = useRef([0, 0]);
@@ -544,6 +559,12 @@ export default function App() {
                 </button>
               </div>
             )}
+            {(!game || game.ended) && (
+              <Roster
+                roster={roster}
+                disabled={pending || networkStatus === "接続中"}
+              />
+            )}
             <section
               ref={ring}
               className={
@@ -558,51 +579,63 @@ export default function App() {
                   {game?.ranked ? "RANKED" : "ROUND"} {game?.round ?? 1} / 3
                 </span>
               </div>
-              <div className="scoreboard">
-                <div className="score-box">
-                  <div className="score-label">
-                    <span>01 / YOU</span>
-                    <strong>
-                      {ownHP}
-                      <small>HP</small>
-                    </strong>
+              {!game ? (
+                <div className="fighterTitle">
+                  <strong>{rival.toUpperCase()}</strong>
+                  {fighters[rival].title}
+                </div>
+              ) : (
+                <div className="scoreboard">
+                  <div className="score-box">
+                    <div className="score-label">
+                      <span>1P / {player.toUpperCase()}</span>
+                      <strong>
+                        {ownHP}
+                        <small>HP</small>
+                      </strong>
+                    </div>
+                    <div className="meter">
+                      <i style={{ width: `${ownHP}%` }} />
+                    </div>
+                    <div className="energy" aria-label="スタミナ">
+                      <i
+                        style={{
+                          width: (game?.stamina?.[game.you] ?? 100) + "%",
+                        }}
+                      />
+                    </div>
                   </div>
-                  <div className="meter">
-                    <i style={{ width: `${ownHP}%` }} />
-                  </div>
-                  <div className="energy" aria-label="スタミナ">
-                    <i
-                      style={{
-                        width: (game?.stamina?.[game.you] ?? 100) + "%",
-                      }}
-                    />
+                  <b className="roundTime">{game?.seconds ?? 30}</b>
+                  <div className="score-box">
+                    <div className="score-label">
+                      <span>
+                        {mode === "cpu" ? "CPU" : "2P"} / {rival.toUpperCase()}
+                      </span>
+                      <strong>
+                        {enemyHP}
+                        <small>HP</small>
+                      </strong>
+                    </div>
+                    <div className="meter enemy">
+                      <i style={{ width: `${enemyHP}%` }} />
+                    </div>
+                    <div className="energy" aria-label="スタミナ">
+                      <i
+                        style={{
+                          width: (game?.stamina?.[1 - game.you] ?? 100) + "%",
+                        }}
+                      />
+                    </div>
                   </div>
                 </div>
-                <b className="roundTime">{game?.seconds ?? 30}</b>
-                <div className="score-box">
-                  <div className="score-label">
-                    <span>02 / {mode === "cpu" ? "CPU" : "OPPONENT"}</span>
-                    <strong>
-                      {enemyHP}
-                      <small>HP</small>
-                    </strong>
-                  </div>
-                  <div className="meter enemy">
-                    <i style={{ width: `${enemyHP}%` }} />
-                  </div>
-                  <div className="energy" aria-label="スタミナ">
-                    <i
-                      style={{
-                        width: (game?.stamina?.[1 - game.you] ?? 100) + "%",
-                      }}
-                    />
-                  </div>
-                </div>
-              </div>
+              )}
               <Suspense fallback={<p>リングを準備中…</p>}>
                 <Arena
                   stance={game?.stances[1 - (game?.you ?? 0)] ?? "neutral"}
                   enemyHP={enemyHP}
+                  preview={!game}
+                  player={player}
+                  rival={rival}
                   key={roomId}
                   own={motion.stance}
                   strike={ownStrike}

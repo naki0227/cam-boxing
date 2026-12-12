@@ -11,6 +11,7 @@ import (
 )
 
 type player struct {
+	fighter   string
 	stamina   int
 	jabs      int
 	combo     int
@@ -53,21 +54,22 @@ type strike struct {
 	Hit     bool   `json:"hit"`
 }
 type gameState struct {
-	Round   int       `json:"round"`
-	Seconds int       `json:"seconds"`
-	Stamina [2]int    `json:"stamina"`
-	Reason  string    `json:"reason"`
-	Ranked  bool      `json:"ranked"`
-	Strikes [2]strike `json:"strikes"`
-	Type    string    `json:"type"`
-	You     int       `json:"you"`
-	HP      [2]int    `json:"hp"`
-	Stances [2]string `json:"stances"`
-	Ready   bool      `json:"ready"`
-	Ended   bool      `json:"ended"`
-	Winner  int       `json:"winner"`
-	Event   string    `json:"event,omitempty"`
-	Mode    string    `json:"mode"`
+	Fighters [2]string `json:"fighters"`
+	Round    int       `json:"round"`
+	Seconds  int       `json:"seconds"`
+	Stamina  [2]int    `json:"stamina"`
+	Reason   string    `json:"reason"`
+	Ranked   bool      `json:"ranked"`
+	Strikes  [2]strike `json:"strikes"`
+	Type     string    `json:"type"`
+	You      int       `json:"you"`
+	HP       [2]int    `json:"hp"`
+	Stances  [2]string `json:"stances"`
+	Ready    bool      `json:"ready"`
+	Ended    bool      `json:"ended"`
+	Winner   int       `json:"winner"`
+	Event    string    `json:"event,omitempty"`
+	Mode     string    `json:"mode"`
 }
 
 func randomID(size int) string {
@@ -91,13 +93,13 @@ func newCPURoom() *room {
 	return r
 }
 
-func (r *room) join() (string, error) {
+func (r *room) joinAs(fighter string) (string, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.ranked || r.players[1] != nil {
 		return "", errors.New("room is full")
 	}
-	r.players[1] = &player{stamina: 100, token: randomID(24), hp: 100, stance: "neutral"}
+	r.players[1] = &player{fighter: fighter, stamina: 100, token: randomID(24), hp: 100, stance: "neutral"}
 	r.updated = time.Now()
 	return r.players[1].token, nil
 }
@@ -130,6 +132,7 @@ func (r *room) snapshot(slot int, event string) gameState {
 	state.Ready = r.players[0] != nil && r.players[1] != nil && r.players[0].conn != nil && ((!r.cpu && r.players[1].conn != nil) || (r.cpu && r.cpuReady))
 	for i, p := range r.players {
 		if p != nil {
+			state.Fighters[i] = p.fighter
 			state.Strikes[i] = p.strike
 			state.HP[i] = p.hp
 			state.Stances[i] = p.stance

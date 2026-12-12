@@ -1,3 +1,4 @@
+import type { Fighter } from "./fighters";
 import { effects } from "./Impact";
 import { boxer, glove as makeGlove } from "./Boxer";
 import { finisher } from "./motion";
@@ -8,6 +9,9 @@ import type { Action } from "./motion";
 import type { Strike } from "./App";
 import type { Clip } from "./Showtime";
 type Props = {
+  preview: boolean;
+  player: Fighter;
+  rival: Fighter;
   live: boolean;
   ended: boolean;
   onClip: (frames: Clip) => void;
@@ -20,6 +24,17 @@ type Props = {
 const side = (stance: Action) =>
   stance.endsWith("_left") ? -1 : stance.endsWith("_right") ? 1 : 0;
 
+function disposeMeshes(root: THREE.Object3D) {
+  root.traverse((item) => {
+    if (item instanceof THREE.Mesh) {
+      item.geometry.dispose();
+      const materials = Array.isArray(item.material)
+        ? item.material
+        : [item.material];
+      materials.forEach((entry) => entry.dispose());
+    }
+  });
+}
 export function Arena(props: Props) {
   const host = useRef<HTMLDivElement>(null);
   const state = useRef(props);
@@ -185,8 +200,8 @@ export function Arena(props: Props) {
       pad.position.set(sign * 3.35, 1.05, -3.3);
       scene.add(pad);
     }
-    const fighter = boxer(scene);
-    const opponent = fighter.root;
+    let { player, rival } = state.current;
+    let fighter = boxer(scene, rival);
     const shadow = new THREE.Mesh(
       new THREE.CircleGeometry(1.2, 32),
       new THREE.MeshBasicMaterial({
@@ -200,7 +215,11 @@ export function Arena(props: Props) {
     shadow.rotation.x = -Math.PI / 2;
     shadow.position.set(0, 0.03, 0.35);
     scene.add(shadow);
-    const ownGloves = [makeGlove(scene, -1, true), makeGlove(scene, 1, true)];
+    const glovesFor = (player: Fighter) => [
+      makeGlove(scene, -1, true, player),
+      makeGlove(scene, 1, true, player),
+    ];
+    let ownGloves = glovesFor(player);
     const bulbs = new THREE.InstancedMesh(
       new THREE.SphereGeometry(0.051, 8, 6),
       new THREE.MeshBasicMaterial({ color: 0xfff6de }),
@@ -279,6 +298,20 @@ export function Arena(props: Props) {
       lastCapture = 0;
     const animate = (time: number) => {
       const current = state.current;
+      // Retain the WebGL context, crowd and lighting when browsing the roster.
+      if (current.rival !== rival) {
+        scene.remove(fighter.root);
+        disposeMeshes(fighter.root);
+        rival = current.rival;
+        fighter = boxer(scene, rival);
+      }
+      if (current.player !== player) {
+        scene.remove(...ownGloves);
+        ownGloves.forEach(disposeMeshes);
+        player = current.player;
+        ownGloves = glovesFor(player);
+      }
+      const opponent = fighter.root;
       const dt = Math.min(0.08, (time - lastFrame) / 1000);
       lastFrame = time;
       const ease = 1 - Math.exp(-dt * 13);
@@ -367,7 +400,7 @@ export function Arena(props: Props) {
         ((current.own === "duck" ? 1.22 : 1.63) - camera.position.y) * ease;
       camera.lookAt(
         shift * 0.43,
-        1.605 - (current.own === "duck" ? 0.22 : 0),
+        current.preview ? 1.17 : 1.605 - (current.own === "duck" ? 0.22 : 0),
         0,
       );
       if (!reduced)
@@ -405,6 +438,7 @@ export function Arena(props: Props) {
         const move = current.strike?.move || "";
         const reach = move.startsWith(i ? "right" : "left") ? attack : 0;
         const charge = current.strike?.jabs === 2 && since < 720;
+        glove.visible = !current.preview;
         glove.rotation.y = sign * (0.17 + reach * 0.21);
 
         const hook = move.endsWith("hook"),
@@ -519,15 +553,7 @@ export function Arena(props: Props) {
     return () => {
       cancelAnimationFrame(frame);
       observer.disconnect();
-      scene.traverse((item) => {
-        if (item instanceof THREE.Mesh) {
-          item.geometry.dispose();
-          const materials = Array.isArray(item.material)
-            ? item.material
-            : [item.material];
-          materials.forEach((entry) => entry.dispose());
-        }
-      });
+      disposeMeshes(scene);
       crowd.dispose();
       phones.dispose();
       sparks.dispose();

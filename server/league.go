@@ -92,7 +92,7 @@ func (s *server) queue(w http.ResponseWriter, req *http.Request) {
 		}
 		if r.players[0].conn != nil && !r.ended {
 			slot = 1
-			r.players[1] = &player{hp: 100, stamina: 100, token: randomID(24), stance: "neutral", id: id}
+			r.players[1] = &player{fighter: roster[fighterIndex(req)], hp: 100, stamina: 100, token: randomID(24), stance: "neutral", id: id}
 			s.pending = nil
 		} else if time.Since(r.updated) < 4*time.Second {
 			r.mu.Unlock()
@@ -105,6 +105,7 @@ func (s *server) queue(w http.ResponseWriter, req *http.Request) {
 		r = newRoom()
 		r.league = l
 		r.ranked = true
+		r.players[0].fighter = roster[fighterIndex(req)]
 		r.players[0].id = id
 		s.rooms[r.id] = r
 		s.pending = r

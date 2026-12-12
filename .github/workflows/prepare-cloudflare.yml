@@ -15,12 +15,14 @@ jobs:
           node-version: "24"
           cache: npm
       - run: npm ci
-      - run: npm install --save-dev --save-exact cf@1 @cloudflare/vite-plugin@2
-      - name: Emit generated dependency files
+      - name: Format migration files and emit changes
         run: |
+          npx prettier --write worker cloudflare.config.ts vite.config.ts tsconfig.json tsconfig.worker.json scripts/worker-smoke.mjs eslint.config.js README.md docs/TODO.md docs/adr-002-cloudflare-deployment.md docs/reports/2026-12-12-cloudflare-migration.md .github/workflows/ci.yml
           node --input-type=module <<'JS'
+          import { execFileSync } from 'node:child_process';
           import { readFileSync } from 'node:fs';
-          for (const name of ['package.json', 'package-lock.json']) {
+          const files = execFileSync('git', ['diff', '--name-only'], {encoding:'utf8'}).trim().split('\n').filter(Boolean);
+          for (const name of files) {
             const data = readFileSync(name).toString('base64');
             for (let i = 0; i < data.length; i += 4000) {
               console.log('LOCKDATA:' + name + ':' + data.slice(i, i + 4000));
@@ -28,9 +30,7 @@ jobs:
             console.log('LOCKEND:' + name + ':' + data.length);
           }
           JS
-      - uses: actions/upload-artifact@v4
-        with:
-          name: cloudflare-dependency-lock
-          path: |
-            package.json
-            package-lock.json
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build

@@ -1,0 +1,22 @@
+import { defineConfig, exports } from "cf/config";
+
+export default defineConfig({
+  worker: {
+    name: "cam-boxing",
+    entrypoint: "./worker/index.ts",
+    compatibilityDate: "2026-12-12",
+    domains: ["boxing.enludus.com"],
+    workersDev: false,
+    previewUrls: false,
+    assets: {
+      notFoundHandling: "single-page-application",
+      runWorkerFirst: ["/api", "/api/*"],
+    },
+    exports: {
+      BoxingRoom: exports.durableObject({ storage: "sqlite" }),
+    },
+    // WebSocket credentials are currently passed in the URL query.
+    // Keep request logging disabled until authentication is migrated.
+    observability: { enabled: false },
+  },
+});

@@ -1,3 +1,4 @@
+import { finisher } from "./motion";
 import { moves, type Action } from "./motion";
 import { saveResult } from "./resultCard";
 import { useState, useEffect, useRef, type RefObject } from "react";
@@ -56,6 +57,7 @@ export function Rush({
   calibrated: boolean;
   stop: () => void;
 }) {
+  const [charged, setCharged] = useState(false);
   const [last, setLast] = useState<Action | null>(null);
   const [mode, setMode] = useState<Mode>(invited);
   const [phase, setPhase] = useState<Phase>("idle");
@@ -106,9 +108,19 @@ export function Rush({
   }
   useEffect(() => {
     if (phase !== "play") return;
+    let jabs = 0,
+      previous = -Infinity;
     if (cam)
       punch.current = (move) => {
-        if (performance.now() >= end.current - 15000) setLast(move);
+        const now = performance.now();
+        if (now < end.current - 15000 || now >= end.current) return;
+        if (now - previous > 720) jabs = 0;
+        previous = now;
+        const special = move !== "left_punch" && jabs === 2;
+        jabs = move === "left_punch" ? Math.min(jabs + 1, 2) : 0;
+        setCharged(special);
+        if (special) tone(930, 0.5);
+        setLast(move);
         hit();
       };
     let last = 19;
@@ -296,7 +308,7 @@ export function Rush({
           </button>
           {cam && last && (
             <div className="rushMove" key={count}>
-              {moves[last]}
+              {charged ? finisher(last) : moves[last]}
             </div>
           )}
           <div className="kicker">{label} / 15 SEC RUSH</div>
@@ -304,7 +316,7 @@ export function Rush({
             {Math.min(15, left).toFixed(1)} <small>SEC</small>
           </div>
           <button
-            className="pad"
+            className={cam && last && charged ? "pad charged" : "pad"}
             aria-label="パンチ"
             disabled={cam || left > 15}
             style={{

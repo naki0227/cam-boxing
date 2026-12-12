@@ -1,9 +1,14 @@
+import { finisher } from "./motion";
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import type { Action } from "./motion";
 
 import type { Strike } from "./App";
+import type { Clip } from "./Showtime";
 type Props = {
+  live: boolean;
+  ended: boolean;
+  onClip: (frames: Clip) => void;
   stance: Action;
   own: Action;
   enemyHP: number;
@@ -135,12 +140,59 @@ export function Arena(props: Props) {
     scene.add(phones);
     const opponent = new THREE.Group();
     opponent.position.z = 0.35;
+    const skin = material(0xb87655),
+      navy = material(0x122343),
+      trim = material(0xf6bc57);
+    function form(
+      parent: THREE.Group,
+      mat: THREE.Material,
+      x: number,
+      y: number,
+      z: number,
+      rx: number,
+      ry: number,
+      rz: number,
+    ) {
+      const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 18, 14), mat);
+      mesh.scale.set(rx, ry, rz);
+      mesh.position.set(x, y, z);
+      parent.add(mesh);
+      return mesh;
+    }
+    const silhouette = [
+      [0.26, 0.91],
+      [0.28, 1.13],
+      [0.32, 1.28],
+      [0.39, 1.45],
+      [0.425, 1.56],
+      [0.38, 1.66],
+      [0.15, 1.78],
+    ];
     const body = new THREE.Mesh(
-      new THREE.CapsuleGeometry(0.38, 0.68, 8, 16),
-      material(0x142747),
+      new THREE.LatheGeometry(
+        silhouette.map(([x, y]) => new THREE.Vector2(x, y)),
+        32,
+      ),
+      navy,
     );
-    body.position.y = 1.3;
+    body.scale.z = 0.64;
     opponent.add(body);
+    form(opponent, skin, 0, 1.79, 0, 0.137, 0.21, 0.14);
+    for (const sign of [-1, 1]) {
+      form(opponent, skin, sign * 0.394, 1.58, 0.03, 0.16, 0.16, 0.166);
+      form(opponent, navy, sign * 0.177, 1.54, 0.14, 0.219, 0.137, 0.133);
+      form(
+        opponent,
+        trim,
+        sign * 0.26,
+        1.36,
+        0.143,
+        0.02,
+        0.27,
+        0.019,
+      ).rotation.z = -sign * 0.23;
+    }
+    const feet: THREE.Mesh[] = [];
     const trunks = new THREE.Mesh(
       new THREE.CylinderGeometry(0.37, 0.41, 0.3, 16),
       material(0xe8e3d6),
@@ -166,46 +218,63 @@ export function Arena(props: Props) {
       );
       boot.position.set(side * 0.2, 0.11, 0.1);
       opponent.add(boot);
+      feet.push(leg, boot);
     }
-    const head = new THREE.Mesh(
-      new THREE.SphereGeometry(0.255, 24, 18),
-      material(0xc99572),
-    );
+    const face = new THREE.Group();
+    opponent.add(face);
+    form(face, skin, 0, 1.944, 0.048, 0.184, 0.15, 0.175);
+    form(face, navy, 0, 1.918, 0.203, 0.074, 0.011, 0.02);
+    for (const sign of [-1, 1]) {
+      form(face, skin, sign * 0.242, 2.05, 0.005, 0.047, 0.078, 0.045);
+      form(face, navy, sign * 0.216, 2.09, 0.092, 0.06, 0.175, 0.114);
+      form(face, trim, sign * 0.22, 2.054, 0.104, 0.061, 0.018, 0.118);
+      form(
+        face,
+        material(0xfff6e8),
+        sign * 0.088,
+        2.096,
+        0.216,
+        0.053,
+        0.024,
+        0.027,
+      );
+    }
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.255, 24, 18), skin);
     head.position.y = 2.08;
-    opponent.add(head);
+    face.add(head);
     const hair = new THREE.Mesh(
       new THREE.SphereGeometry(
-        0.257,
+        0.263,
         24,
         16,
         0,
         Math.PI * 2,
         0,
-        Math.PI * 0.47,
+        Math.PI * 0.42,
       ),
       material(0x182238),
     );
     hair.position.y = 2.12;
-    opponent.add(hair);
+    face.add(hair);
     for (const side of [-1, 1]) {
       const eye = new THREE.Mesh(
-        new THREE.SphereGeometry(0.023, 10, 8),
+        new THREE.SphereGeometry(0.017, 10, 8),
         material(0x192437),
       );
-      eye.position.set(side * 0.09, 2.1, 0.235);
-      opponent.add(eye);
+      eye.position.set(side * 0.09, 2.097, 0.24);
+      face.add(eye);
       const brow = new THREE.Mesh(
         new THREE.BoxGeometry(0.105, 0.025, 0.028),
         material(0x192437),
       );
-      brow.position.set(side * 0.09, 2.19, 0.225);
+      brow.position.set(side * 0.09, 2.14, 0.23);
       brow.rotation.z = side * 0.16;
-      opponent.add(brow);
+      face.add(brow);
     }
     const limbs = Array.from({ length: 4 }, (_, i) => {
       const mesh = new THREE.Mesh(
         new THREE.CylinderGeometry(0.108, 0.116, 1, 14),
-        material(0xc99572),
+        skin,
       );
       opponent.add(mesh);
       if (i % 2 === 0) {
@@ -230,11 +299,11 @@ export function Arena(props: Props) {
       mesh.quaternion.setFromUnitVectors(axis, vector.normalize());
     }
     const nose = new THREE.Mesh(
-      new THREE.SphereGeometry(0.055, 12, 10),
+      new THREE.SphereGeometry(0.036, 12, 10),
       material(0xb98569),
     );
     nose.position.set(0, 2.02, 0.25);
-    opponent.add(nose);
+    face.add(nose);
     const gloveMaterial = material(0x1684b6);
     const gloves = [-1, 1].map((side) => {
       const glove = new THREE.Mesh(
@@ -351,6 +420,22 @@ export function Arena(props: Props) {
     const observer = new ResizeObserver(resize);
     observer.observe(element);
     resize();
+    const rings = Array.from({ length: 4 }, (_, i) => {
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(0.55, 0.016, 6, 48, 4.9),
+        new THREE.MeshBasicMaterial({
+          color: i % 2 ? 0xff4b17 : 0xffdf69,
+          transparent: true,
+          blending: THREE.AdditiveBlending,
+        }),
+      );
+      scene.add(ring);
+      return ring;
+    });
+    const frames: Clip = [];
+    let finishAt = 0,
+      delivered = false,
+      lastCapture = 0;
     const animate = (time: number) => {
       const current = state.current;
       const dt = Math.min(0.08, (time - lastFrame) / 1000);
@@ -366,7 +451,52 @@ export function Arena(props: Props) {
       }
       const arc = (elapsed: number) =>
         Math.sin(Math.PI * Math.min(1, elapsed / 320));
-      const attack = arc(time - ownAt);
+      const special = Boolean(current.strike?.special);
+      const finishMove = current.strike?.move;
+      const rising = special && finishMove?.endsWith("upper");
+      const sweeping = special && finishMove?.endsWith("hook");
+      const hand = finishMove?.startsWith("left") ? -1 : 1;
+      const since = time - ownAt;
+      const attack = arc(since / (special ? 1.55 : 1));
+      const burst = special ? Math.max(0, 1 - since / 800) : 0;
+      for (const [i, ring] of rings.entries()) {
+        ring.visible = !reduced && burst > 0;
+        if (!ring.visible) continue;
+        const progress = 1 - burst;
+        if (rising) {
+          ring.position.set(
+            hand * 0.15,
+            0.75 + progress * 2.45 + i * 0.14,
+            1.13,
+          );
+          ring.rotation.set(1.15 + i * 0.12, 0.35, burst * 8 + i);
+        } else if (sweeping) {
+          ring.position.set(
+            hand * (0.87 - 1.6 * progress),
+            1.76 + i * 0.08,
+            1.47 - Math.sin(progress * Math.PI) * 0.6,
+          );
+          ring.rotation.set(1.52, hand * 0.19, hand * (burst * 6 + i));
+        } else {
+          ring.position.set(0.16, 1.86, 2.36 - progress * 2.65 - i * 0.17);
+          ring.rotation.set(0.05, 0.1, burst * 5 + i);
+        }
+        ring.material.color.setHex(
+          rising
+            ? i % 2
+              ? 0xff4712
+              : 0xffd257
+            : sweeping
+              ? i % 2
+                ? 0xac62ff
+                : 0xf9bcff
+              : i % 2
+                ? 0x31caff
+                : 0xddffff,
+        );
+        ring.scale.setScalar(0.65 + (1 - burst) * 1.4);
+        ring.material.opacity = Math.min(1, burst * 2);
+      }
       const counter = arc(time - enemyAt);
       const impact = (time - ownAt - 130) / 340;
       const recoil =
@@ -388,6 +518,16 @@ export function Arena(props: Props) {
       const enemySide = side(current.stance);
       fall = current.enemyHP === 0 ? Math.min(1, fall + dt * 1.55) : 0;
       const tilt = fall * fall;
+      face.rotation.y += (shift * 0.43 - face.rotation.y) * ease;
+      face.rotation.x = 0.06 + Math.sin(time / 350) * 0.022 - recoil * 0.15;
+      body.rotation.y =
+        (current.incoming?.move.startsWith("right") ? 1 : -1) * counter * 0.34;
+      feet.forEach((part, i) => {
+        const sign = i < 2 ? -1 : 1;
+        part.position.z =
+          sign * 0.13 + (i % 2 ? 0.1 : 0) + Math.sin(time / 460) * 0.05 * sign;
+        part.rotation.y = sign * 0.19;
+      });
       opponent.position.x +=
         (-enemySide * 0.6 + Math.sin(time / 800) * 0.12 - opponent.position.x) *
         ease;
@@ -397,6 +537,11 @@ export function Arena(props: Props) {
           0.17 * tilt -
           opponent.position.y) *
         ease;
+      opponent.position.z =
+        0.35 - (special && !rising && !sweeping ? 0.38 : 0) * recoil;
+      if (sweeping) opponent.position.x -= hand * recoil * 0.24 * ease;
+      if (rising && current.strike?.hit && since < 800)
+        opponent.position.y += 0.03 * attack * ease * 10;
       opponent.rotation.z = enemySide * 0.16 + tilt * 0.29;
       opponent.rotation.x = -tilt * 1.52 - recoil * 0.14;
       opponent.rotation.y =
@@ -413,15 +558,15 @@ export function Arena(props: Props) {
         const swing = Math.sin(reach * Math.PI);
         const x =
           (guard ? 0.46 : Math.min(0.82, camera.aspect * 0.78)) * (1 - reach) +
-          0.15 * reach +
+          (sweeping ? -0.26 : 0.15) * reach +
           (hook ? 0.55 : 0) * swing;
         glove.position.set(
           shift * (1 - 0.68 * reach) + sign * x,
           camera.position.y -
             (guard ? 0.29 : 0.75) * (1 - reach) +
-            0.36 * reach -
+            (rising ? 0.82 : 0.36) * reach -
             (upper ? 0.52 : 0) * swing,
-          2.4 - reach * 1.27,
+          2.4 - reach * (special && !rising && !sweeping ? 1.58 : 1.27),
         );
         glove.rotation.z = sign * (0.17 + (hook ? 1 : 0.2) * reach);
         glove.rotation.x = -reach * (upper ? 0.35 : 1.25);
@@ -445,7 +590,7 @@ export function Arena(props: Props) {
         bone(i * 2 + 1, elbow, gloves[i].position);
         limbs[i * 2].children[0].scale.y = 1 / limbs[i * 2].scale.y;
       }
-      flash.intensity = reduced ? 0 : recoil * 4;
+      flash.intensity = reduced ? 0 : recoil * (special ? 11 : 4);
       sparks.visible = !reduced && recoil > 0;
       if (sparks.visible) {
         for (let i = 0; i < 36; i++) {
@@ -464,6 +609,44 @@ export function Arena(props: Props) {
         sparks.instanceMatrix.needsUpdate = true;
       }
       renderer.render(scene, camera);
+      if (!current.live && !current.ended) frames.length = 0;
+      if (current.ended && !finishAt) finishAt = time;
+      if (
+        !delivered &&
+        (current.live || current.ended) &&
+        time - lastCapture >= 65
+      ) {
+        lastCapture = time;
+        const canvas =
+          frames.length >= 44
+            ? frames.shift()!.canvas
+            : document.createElement("canvas");
+        const aspect = Math.max(0.55, Math.min(2, camera.aspect));
+        const width = Math.round(Math.min(576, 480 * aspect) / 2) * 2;
+        const height = Math.round(width / aspect / 2) * 2;
+        if (canvas.width !== width || canvas.height !== height) {
+          canvas.width = width;
+          canvas.height = height;
+        }
+        const ctx = canvas.getContext("2d");
+        if (ctx) {
+          ctx.drawImage(renderer.domElement, 0, 0, width, height);
+          if (burst > 0) {
+            ctx.font = "bold italic 23px sans-serif";
+            ctx.fillStyle = "#ffd256";
+            ctx.shadowColor = "black";
+            ctx.shadowBlur = 5;
+            if (finishMove)
+              ctx.fillText(finisher(finishMove), 18, height - 24, width - 36);
+            ctx.shadowBlur = 0;
+          }
+          frames.push({ canvas, time });
+        }
+        if (finishAt && time - finishAt >= 930 && frames.length) {
+          delivered = true;
+          current.onClip(frames.filter((f) => time - f.time <= 4100));
+        }
+      }
       frame = requestAnimationFrame(animate);
     };
     frame = requestAnimationFrame(animate);

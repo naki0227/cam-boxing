@@ -12,13 +12,17 @@ import (
 )
 
 type server struct {
-	mu    sync.Mutex
-	rooms map[string]*room
+	mu      sync.Mutex
+	rooms   map[string]*room
+	league  league
+	pending *room
 }
 
 func newServer() http.Handler {
 	s := &server{rooms: make(map[string]*room)}
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/league", s.standings)
+	mux.HandleFunc("POST /api/league", s.queue)
 	mux.HandleFunc("POST /api/rooms", s.create)
 	mux.HandleFunc("POST /api/cpu/rooms", s.createCPU)
 	mux.HandleFunc("POST /api/rooms/{id}/join", s.join)
@@ -108,8 +112,16 @@ func (s *server) connect(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	p.conn = conn
+	if r.snapshot(0, "").Ready {
+		r.started = true
+	}
 	r.mu.Unlock()
 	r.broadcast("connected")
+	if slot == 0 {
+		done := make(chan struct{})
+		defer close(done)
+		go r.clock(done)
+	}
 	var cpuDone chan struct{}
 	if r.cpu && slot == 0 {
 		cpuDone = make(chan struct{})
@@ -122,6 +134,9 @@ func (s *server) connect(w http.ResponseWriter, req *http.Request) {
 		r.mu.Lock()
 		if p.conn == conn {
 			p.conn = nil
+			if r.ranked && r.started {
+				r.finish(1-slot, "FORFEIT")
+			}
 			p.stance = "neutral"
 			if r.cpu {
 				r.cpuReady = false

@@ -1290,3 +1290,99 @@ a {
     box-shadow: none;
   }
 }
+.scoreboard .roundTime {
+  transform: none;
+  background: #100e0e;
+  border-color: #ff492f;
+  box-shadow: none;
+  font: 24px Anton;
+}
+.energy {
+  height: 4px;
+  margin-top: 5px;
+  background: #353130;
+}
+.energy i {
+  display: block;
+  height: 100%;
+  background: #ffce57;
+  transition: width 0.15s;
+}
+.command {
+  position: absolute;
+  bottom: 62px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  left: 0;
+  right: 0;
+  z-index: 4;
+  font: bold clamp(10px, 1.2vw, 15px) system-ui;
+}
+.command span,
+.command strong {
+  background: #08090bce;
+  padding: 6px;
+  border: 1px solid #ffffff59;
+  transform: skew(-7deg);
+}
+.command strong {
+  color: #ffc553;
+}
+.command .lit {
+  background: #ffcc5d;
+  color: #111;
+}
+.super {
+  color: #ffd35e;
+  text-shadow:
+    0 0 20px #f20,
+    0 3px 8px black;
+}
+.super.land {
+  animation-duration: 1.1s;
+}
+.impact small {
+  font: italic bold 16px system-ui;
+}
+.league {
+  margin: 12px 0;
+}
+.replay {
+  background: #151619;
+  padding: 16px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 20px;
+}
+.replay canvas {
+  width: min(100%, 520px);
+  max-height: 390px;
+  object-fit: contain;
+}
+.replay a {
+  display: inline-block;
+  padding: 12px;
+  color: #ffcf74;
+}
+.replay p {
+  color: #ccc;
+  font-size: 12px;
+}
+.replay h2 {
+  font: italic 32px Anton;
+  margin: 0 0 14px;
+}
+.finish strong {
+  font-size: clamp(60px, 12vw, 148px);
+}
+.rush .pad.charged {
+  box-shadow:
+    0 0 24px #ffb400,
+    0 0 65px #fa3500;
+}
+.rush .pad.charged strong {
+  color: #ffda77;
+}

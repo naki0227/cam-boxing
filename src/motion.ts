@@ -126,7 +126,7 @@ export class MotionDetector {
     this.trail = this.trail.filter(
       (sample) => !Number.isFinite(sample.time) || now - sample.time <= 190,
     );
-    if (this.trail.length && now - this.lastPunch >= 450) {
+    if (this.trail.length && now - this.lastPunch >= 260) {
       const prev = this.trail[0].pose;
       for (const [shoulder, elbow, wrist, side] of [
         [11, 13, 15, "left"],
@@ -215,4 +215,12 @@ export function gesture(
           points[i].y > points[0].y - width * 0.2,
     )
   );
+}
+
+export function finisher(move: Action) {
+  if (move === "right_punch") return "閃光ストレート";
+  const side = move.startsWith("left") ? "左" : "右";
+  if (move.endsWith("_hook")) return side + "・旋風フック";
+  if (move.endsWith("_upper")) return side + "・紅蓮アッパー";
+  return moves[move];
 }

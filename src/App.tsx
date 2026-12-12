@@ -1,3 +1,5 @@
+import { finisher } from "./motion";
+import { League, Command, Replay, roar, type Clip } from "./Showtime";
 import { Rush } from "./Rush";
 import { useEffect, useRef, useState } from "react";
 import type { NormalizedLandmark } from "@mediapipe/tasks-vision";
@@ -18,8 +20,22 @@ import "./style.css";
 
 const Arena = lazy(() => import("./Arena").then((m) => ({ default: m.Arena })));
 type Credentials = { roomId: string; token: string };
-export type Strike = { seq: number; move: Action; hit: boolean };
+export type Strike = {
+  seq: number;
+  move: Action;
+  hit: boolean;
+  damage: number;
+  special: boolean;
+  counter: boolean;
+  combo: number;
+  jabs: number;
+};
 type Game = {
+  round: number;
+  seconds: number;
+  ranked: boolean;
+  reason: string;
+  stamina: [number, number];
   strikes: [Strike, Strike];
   type: "state";
   mode: "pvp" | "cpu";
@@ -35,6 +51,7 @@ export default function App() {
   const [progress, setProgress] = useState(0);
   const hold = useRef(new Hold());
   const [paused, setPaused] = useState(false);
+  const [clip, setClip] = useState<Clip>([]);
   const [sound, setSound] = useState(false);
   const audio = useRef<AudioContext | null>(null);
   const [handsFree, setHandsFree] = useState(false);
@@ -147,29 +164,34 @@ export default function App() {
     };
   }
 
-  async function enterRoom(choice: "create" | "join" | "cpu") {
+  async function enterRoom(choice: "create" | "join" | "cpu" | "ranked") {
     setError("");
     try {
       const endpoint =
-        choice === "cpu"
-          ? "/api/cpu/rooms"
-          : choice === "create"
-            ? "/api/rooms"
-            : `/api/rooms/${encodeURIComponent(roomId)}/join`;
+        choice === "ranked"
+          ? "/api/league"
+          : choice === "cpu"
+            ? "/api/cpu/rooms"
+            : choice === "create"
+              ? "/api/rooms"
+              : `/api/rooms/${encodeURIComponent(roomId)}/join`;
       const response = await fetch(endpoint, { method: "POST" });
       if (!response.ok)
         throw new Error(
           response.status === 409
-            ? "ルームは満員です。"
+            ? choice === "ranked"
+              ? "数秒後にもう一度お試しください"
+              : "ルームは満員です。"
             : "ルームを開けませんでした。",
         );
       const credentials = (await response.json()) as Credentials;
       const url = new URL(location.href);
-      if (choice === "cpu") {
+      if (choice === "cpu" || choice === "ranked") {
         url.searchParams.delete("room");
         url.searchParams.set("arena", "1");
       } else url.searchParams.set("room", credentials.roomId);
       history.replaceState(null, "", url);
+      setClip([]);
       setGame(null);
       setMode(choice === "cpu" ? "cpu" : "pvp");
       modeRef.current = choice === "cpu" ? "cpu" : "pvp";
@@ -308,13 +330,15 @@ export default function App() {
   const enemyHP =
     game && (game.ready || game.ended) ? game.hp[1 - game.you] : 100;
   const inviteURL =
-    roomId && mode === "pvp"
+    roomId && mode === "pvp" && game && !game.ranked
       ? `${location.origin}/?room=${encodeURIComponent(roomId)}`
       : "";
   const matchMessage = game?.ended
-    ? game.winner === game.you
-      ? "YOU WIN"
-      : "YOU LOSE"
+    ? game.winner === -1
+      ? "DRAW"
+      : game.winner === game.you
+        ? "YOU WIN"
+        : "YOU LOSE"
     : game?.ready
       ? calibrated
         ? "FIGHT!"
@@ -352,6 +376,12 @@ export default function App() {
       } else window.scrollTo(0, 0);
     };
   });
+  const finishTitle =
+    game?.reason === "KO"
+      ? "K.O."
+      : game?.reason === "FORFEIT"
+        ? "不戦勝"
+        : "判定";
   const ownStrike = game?.strikes?.[game.you];
   const enemyStrike = game?.strikes?.[1 - game.you];
   useEffect(() => {
@@ -379,6 +409,32 @@ export default function App() {
       note(1360, 0.85, t + 0.23);
     }
   }, [ownStrike?.seq, enemyStrike?.seq, game?.ended]);
+  useEffect(() => {
+    const ctx = audio.current;
+    if (!ctx) return;
+    const line = game?.ended
+      ? game.winner === -1
+        ? "引き分け！"
+        : game.winner === game.you
+          ? "勝利！"
+          : "試合終了！"
+      : ownStrike?.special
+        ? finisher(ownStrike.move) + "！"
+        : ownStrike?.counter
+          ? "カウンター！"
+          : ownStrike?.combo === 3
+            ? "スリーコンボ！"
+            : "";
+    if (!line) return;
+    roar(ctx);
+    if ("speechSynthesis" in window) {
+      const voice = new SpeechSynthesisUtterance(line);
+      voice.lang = "ja-JP";
+      voice.rate = 1.12;
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.speak(voice);
+    }
+  }, [ownStrike?.seq, game?.ended]);
   const active = cameraStatus !== "停止中";
   return (
     <main className={arena ? "shell ringside" : "lobby"}>
@@ -418,7 +474,9 @@ export default function App() {
                 <span>
                   <i /> {game?.ready ? "LIVE ARENA" : "ARENA PREVIEW"}
                 </span>
-                <span>FIRST PERSON VIEW</span>
+                <span>
+                  {game?.ranked ? "RANKED" : "ROUND"} {game?.round ?? 1} / 3
+                </span>
               </div>
               <div className="scoreboard">
                 <div className="score-box">
@@ -432,8 +490,15 @@ export default function App() {
                   <div className="meter">
                     <i style={{ width: `${ownHP}%` }} />
                   </div>
+                  <div className="energy" aria-label="スタミナ">
+                    <i
+                      style={{
+                        width: (game?.stamina?.[game.you] ?? 100) + "%",
+                      }}
+                    />
+                  </div>
                 </div>
-                <b>VS</b>
+                <b className="roundTime">{game?.seconds ?? 30}</b>
                 <div className="score-box">
                   <div className="score-label">
                     <span>02 / {mode === "cpu" ? "CPU" : "OPPONENT"}</span>
@@ -445,6 +510,13 @@ export default function App() {
                   <div className="meter enemy">
                     <i style={{ width: `${enemyHP}%` }} />
                   </div>
+                  <div className="energy" aria-label="スタミナ">
+                    <i
+                      style={{
+                        width: (game?.stamina?.[1 - game.you] ?? 100) + "%",
+                      }}
+                    />
+                  </div>
                 </div>
               </div>
               <Suspense fallback={<p>リングを準備中…</p>}>
@@ -455,15 +527,36 @@ export default function App() {
                   own={motion.stance}
                   strike={ownStrike}
                   incoming={enemyStrike}
+                  live={Boolean(game?.ready)}
+                  ended={Boolean(game?.ended)}
+                  onClip={setClip}
                 />
               </Suspense>
+              {game?.ready && !game.ended && <Command strike={ownStrike} />}
               {ownStrike?.seq ? (
                 <div
                   key={roomId + ownStrike.seq}
-                  className={"impact " + (ownStrike.hit ? "land" : "miss")}
+                  className={
+                    "impact " +
+                    (ownStrike.special ? "super " : "") +
+                    (ownStrike.hit ? "land" : "miss")
+                  }
                 >
-                  <strong>{moves[ownStrike.move]}</strong>
-                  <b>{ownStrike.hit ? "HIT −10" : "BLOCK / MISS"}</b>
+                  <strong>
+                    {ownStrike.special
+                      ? finisher(ownStrike.move)
+                      : moves[ownStrike.move]}
+                  </strong>
+                  {ownStrike.counter && <small> COUNTER</small>}
+                  <b>
+                    {ownStrike.hit
+                      ? (ownStrike.combo > 1
+                          ? ownStrike.combo + " COMBO"
+                          : "HIT") +
+                        " −" +
+                        ownStrike.damage
+                      : "BLOCK / MISS"}
+                  </b>
                 </div>
               ) : null}
               {enemyStrike?.seq ? (
@@ -471,12 +564,17 @@ export default function App() {
                   key={"enemy" + roomId + enemyStrike.seq}
                   className={enemyStrike.hit ? "damage" : "evade"}
                 >
-                  {enemyStrike.hit ? "−10 HP" : "DEFENSE"}
+                  {enemyStrike.special && (
+                    <small>{finisher(enemyStrike.move)} </small>
+                  )}
+                  {enemyStrike.hit
+                    ? "−" + enemyStrike.damage + " HP"
+                    : "DEFENSE"}
                 </div>
               ) : null}
               {game?.ended && (
                 <div className="finish">
-                  <strong>K.O.</strong>
+                  <strong>{finishTitle}</strong>
                   {matchMessage}
                 </div>
               )}
@@ -497,6 +595,12 @@ export default function App() {
                 <span className="caption-dash" />
               </div>
             </section>
+            {game?.ended && clip.length > 0 && (
+              <Replay
+                frames={clip}
+                title={finishTitle + " · " + matchMessage}
+              />
+            )}
             <div className="corner">
               {!roomId && !active && (
                 <button
@@ -519,20 +623,36 @@ export default function App() {
                 aria-pressed={sound}
                 onClick={() => {
                   if (sound) {
+                    window.speechSynthesis?.cancel();
                     void audio.current?.close();
                     audio.current = null;
                   } else audio.current = new AudioContext();
                   setSound(!sound);
                 }}
               >
-                効果音 {sound ? "ON" : "OFF"}
+                実況・効果音 {sound ? "ON" : "OFF"}
               </button>
               <span>
                 肩ごと左右に移動 → ステップ ／ 頭だけ傾ける → ウィーブ
               </span>
             </div>
+            <League
+              ranked={!!game?.ranked}
+              ended={!!game?.ended}
+              ready={calibrated && (!roomId || !!game?.ended)}
+              join={() => void enterRoom("ranked")}
+            />
+            {game?.ranked && !game.ready && !game.ended && (
+              <a href="/?arena=1">マッチングを中止</a>
+            )}
             <details className="manual">
-              <summary>操作ガイド · 4種類のパンチと回避</summary>
+              <summary>操作ガイド · 必殺技とカウンター</summary>
+              <p>
+                ジャブを2発。各間隔0.72秒以内に、右を前に出すと閃光ストレート、横からなら旋風フック、下からなら紅蓮アッパー。通常10、必殺26ダメージ。相手の空振りから0.35秒以内に当てるとさらに4ダメージ。
+              </p>
+              <p>
+                黄色のスタミナは1発で12消費し、毎秒16回復。足りないときは少し休もう。30秒×3ラウンド終了時は残りHPで判定。
+              </p>
               <p>
                 左手を前へ出すとジャブ、右手ならストレート。横から内側に動かすとフック、下から上に動かすとアッパー。左右どちらの手でも使えます。
               </p>

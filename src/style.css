@@ -1422,3 +1422,135 @@ a {
     font-size: 1.35em;
   }
 }
+.method,
+.entry,
+.strikes,
+.defend {
+  display: flex;
+  gap: 8px;
+}
+.method {
+  padding: 0 0 12px;
+  max-width: 460px;
+  margin: auto;
+}
+.method button,
+.entry button,
+.fightPad button {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 4px;
+  min-height: 45px;
+}
+#match .method button[aria-pressed="false"],
+#match .defend button {
+  background: #15171d;
+  border-color: #43444a;
+}
+#match .method button[aria-pressed="true"] {
+  background: #fff7eb;
+  color: #1c1720;
+  border-color: #fff;
+}
+.entry {
+  margin: 14px auto;
+  max-width: 680px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.entry:empty {
+  display: none;
+}
+.entry span {
+  width: 100%;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.ringside .interactive {
+  height: clamp(330px, calc(100svh - 280px), 625px);
+  min-height: 0;
+}
+.interactive,
+.fightPad {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.interactive {
+  cursor: crosshair;
+}
+.fightPad {
+  margin: 12px auto 0;
+  max-width: 800px;
+  text-align: center;
+}
+.fightPad button {
+  border-radius: 5px;
+  gap: 9px;
+  font-size: 15px;
+  font-weight: 900;
+}
+.fightPad button:hover:enabled {
+  transform: none;
+}
+#match .strikes button {
+  background: linear-gradient(115deg, #af111c, #f33522);
+  min-height: 55px;
+}
+#match .strikes button:last-child {
+  background: linear-gradient(115deg, #164ea8, #2779cf);
+  border-color: #71acff;
+}
+#match .defend button[aria-pressed="true"] {
+  background: #ffe0a0;
+  color: #111;
+}
+.fightPad kbd {
+  border: 1px solid #ffffff84;
+  padding: 3px 6px;
+  border-radius: 3px;
+  font-size: 12px;
+}
+.fightPad p {
+  font-size: 12px;
+  color: #c6c7cc;
+  margin: 9px auto;
+}
+.defend {
+  margin-top: 8px;
+}
+.defend button {
+  font-size: 13px;
+}
+@media (max-width: 560px) {
+  .ringside.shell {
+    padding-top: 0;
+  }
+  .method button {
+    min-height: 40px;
+  }
+  .fightPad kbd {
+    display: none;
+  }
+  .ringside .game-panel:not(.interactive) {
+    height: clamp(320px, 50svh, 500px);
+    min-height: 0;
+  }
+}
+@media (max-height: 540px) and (orientation: landscape) {
+  .ringside:has(.interactive) .mast {
+    display: none;
+  }
+  .ringside .interactive {
+    height: calc(100svh - 120px);
+    min-height: 235px;
+  }
+  .fightPad .strikes button,
+  .fightPad .defend button {
+    min-height: 36px !important;
+  }
+  .fightPad {
+    margin-top: 5px;
+  }
+}

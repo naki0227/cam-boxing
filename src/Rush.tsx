@@ -1,3 +1,4 @@
+import { gamepadState, isPunch, keys } from "./input";
 import type { useSound } from "./useSound";
 import { finisher } from "./motion";
 import { moves, type Action } from "./motion";
@@ -123,8 +124,25 @@ export function Rush({
         setLast(move);
         hit(move, special);
       };
+    let buttons = new Map<string, Action>();
+    const key = (event: KeyboardEvent) => {
+      if (event.repeat || event.altKey || event.metaKey || event.ctrlKey)
+        return;
+      const move = keys[event.code];
+      if (move && isPunch(move)) {
+        event.preventDefault();
+        hit(move);
+      }
+    };
+    if (!cam) window.addEventListener("keydown", key);
     let last = 19;
     const timer = setInterval(() => {
+      if (!cam && !document.hidden) {
+        const current = gamepadState();
+        for (const [id, action] of current)
+          if (!buttons.has(id) && isPunch(action)) hit(action);
+        buttons = current;
+      }
       const ms = end.current - performance.now();
       const seconds = Math.ceil(ms / 1000);
       if (seconds !== last && !muted.current) {
@@ -153,6 +171,7 @@ export function Rush({
     }, 40);
     return () => {
       clearInterval(timer);
+      window.removeEventListener("keydown", key);
       punch.current = () => {};
     };
   }, [mode, phase, punch, cam]);
@@ -271,7 +290,7 @@ export function Rush({
           </div>
           <nav>
             <a href="/?arena=1">
-              <b>VS</b> CPU・友達と対戦 <span>→</span>
+              <b>VS</b> 対戦する（カメラ不要） <span>→</span>
             </a>
             {supportLink}
           </nav>

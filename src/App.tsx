@@ -1,3 +1,5 @@
+import { FightPad } from "./FightPad";
+import { isPunch } from "./input";
 import { useSound } from "./useSound";
 import { finisher } from "./motion";
 import { League, Command, Replay, type Clip } from "./Showtime";
@@ -49,6 +51,11 @@ type Game = {
   event: string;
 };
 export default function App() {
+  const [manual, setManual] = useState(true);
+  const [pending, setPending] = useState(false);
+  const [copied, setCopied] = useState("");
+  const ring = useRef<HTMLElement>(null);
+  const manualRef = useRef(true);
   const [progress, setProgress] = useState(0);
   const hold = useRef(new Hold());
   const [paused, setPaused] = useState(false);
@@ -106,7 +113,12 @@ export default function App() {
   }
   useEffect(() => {
     const hidden = () => {
-      if (document.hidden) pauseCPU();
+      if (document.hidden) {
+        if (manualRef.current && modeRef.current === "cpu") {
+          sendReady(false);
+          setPaused(true);
+        } else pauseCPU();
+      }
     };
     document.addEventListener("visibilitychange", hidden);
     return () => {
@@ -144,7 +156,7 @@ export default function App() {
     ws.onopen = () => {
       if (socket.current !== ws) return;
       setNetworkStatus("接続済み");
-      if (calibratedRef.current) {
+      if ((manualRef.current && !document.hidden) || calibratedRef.current) {
         sendReady(true);
         send(lastStance.current);
       }
@@ -166,6 +178,9 @@ export default function App() {
   }
 
   async function enterRoom(choice: "create" | "join" | "cpu" | "ranked") {
+    if (pending) return;
+    setPending(true);
+    setCopied("");
     setError("");
     try {
       const endpoint =
@@ -192,6 +207,12 @@ export default function App() {
         url.searchParams.set("arena", "1");
       } else url.searchParams.set("room", credentials.roomId);
       history.replaceState(null, "", url);
+      setPaused(false);
+      if (manual) {
+        lastStance.current = "neutral";
+        setMotion({ stance: "neutral", punch: null, confidence: 0 });
+      }
+      window.scrollTo(0, 0);
       setClip([]);
       setGame(null);
       setMode(choice === "cpu" ? "cpu" : "pvp");
@@ -199,6 +220,8 @@ export default function App() {
       connect(credentials);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "接続に失敗しました。");
+    } finally {
+      setPending(false);
     }
   }
 
@@ -334,31 +357,44 @@ export default function App() {
     roomId && mode === "pvp" && game && !game.ranked
       ? `${location.origin}/?room=${encodeURIComponent(roomId)}`
       : "";
-  const matchMessage = game?.ended
-    ? game.winner === -1
-      ? "DRAW"
-      : game.winner === game.you
-        ? "YOU WIN"
-        : "YOU LOSE"
-    : game?.ready
-      ? calibrated
-        ? "FIGHT!"
-        : "接続完了 · カメラを準備"
-      : roomId
-        ? mode === "cpu"
-          ? "カメラを起動して基準を設定"
-          : "対戦相手を待っています"
-        : "カメラをつないでルームを作ろう";
+  const matchMessage =
+    manual && !game?.ended
+      ? !roomId
+        ? "カメラなしですぐ対戦"
+        : paused
+          ? "一時停止中"
+          : !game?.ready
+            ? game
+              ? "対戦相手を待っています"
+              : "ルームに参加しよう"
+            : moves[motion.stance]
+      : game?.ended
+        ? game.winner === -1
+          ? "DRAW"
+          : game.winner === game.you
+            ? "YOU WIN"
+            : "YOU LOSE"
+        : game?.ready
+          ? calibrated
+            ? "FIGHT!"
+            : "接続完了 · カメラを準備"
+          : roomId
+            ? mode === "cpu"
+              ? "カメラを起動して基準を設定"
+              : "対戦相手を待っています"
+            : "カメラをつないでルームを作ろう";
   const arena = Boolean(
     roomId || new URLSearchParams(location.search).has("arena"),
   );
   const rematch = Boolean(game?.ended && mode === "cpu");
   const waiting = arena
-    ? rematch
-      ? "again"
-      : !calibrated && (handsFree || roomId)
-        ? "start"
-        : null
+    ? manual
+      ? null
+      : rematch
+        ? "again"
+        : !calibrated && (handsFree || roomId)
+          ? "start"
+          : null
     : rushWait;
   useEffect(() => {
     observe.current = (now) => {
@@ -435,6 +471,23 @@ export default function App() {
       window.speechSynthesis.speak(voice);
     }
   }, [ownStrike?.seq, game?.ended]);
+  const inPlay = Boolean(
+    game?.ready && !game.ended && networkStatus === "接続済み",
+  );
+  function input(action: Action) {
+    if (!manualRef.current) return;
+    if (!isPunch(action)) {
+      lastStance.current = action;
+      setMotion({ stance: action, punch: null, confidence: 1 });
+    }
+    send(action);
+  }
+  function choose(buttons: boolean) {
+    if (buttons === manual) return;
+    stopCameraNow();
+    manualRef.current = buttons;
+    setManual(buttons);
+  }
   const active = cameraStatus !== "停止中";
   return (
     <main className={arena ? "shell ringside" : "lobby"}>
@@ -473,7 +526,30 @@ export default function App() {
       <div id="match">
         {arena && (
           <>
-            <section className="game-panel">
+            {(!game || game.ended) && (
+              <div className="method" aria-label="操作方法">
+                <button
+                  disabled={pending}
+                  aria-pressed={manual}
+                  onClick={() => choose(true)}
+                >
+                  カメラなし
+                </button>
+                <button
+                  disabled={pending}
+                  aria-pressed={!manual}
+                  onClick={() => choose(false)}
+                >
+                  カメラ操作
+                </button>
+              </div>
+            )}
+            <section
+              ref={ring}
+              className={
+                "game-panel" + (manual && inPlay ? " interactive" : "")
+              }
+            >
               <div className="arena-topline">
                 <span>
                   <i /> {game?.ready ? "LIVE ARENA" : "ARENA PREVIEW"}
@@ -599,6 +675,66 @@ export default function App() {
                 <span className="caption-dash" />
               </div>
             </section>
+            {manual && inPlay && (
+              <FightPad ring={ring} input={input} stance={motion.stance} />
+            )}
+            {manual && (
+              <div className="entry">
+                {networkStatus === "切断" && roomId && !game?.ended ? (
+                  <a href="/?arena=1">切断されました · 対戦選択へ戻る</a>
+                ) : roomId && !game ? (
+                  <button
+                    disabled={pending || networkStatus === "接続中"}
+                    onClick={() => void enterRoom("join")}
+                  >
+                    招待ルームに入る
+                  </button>
+                ) : !roomId || game?.ended ? (
+                  <>
+                    <button
+                      disabled={pending}
+                      onClick={() => void enterRoom("cpu")}
+                    >
+                      {rematch ? "CPUと再戦" : "CPUと対戦"}
+                    </button>
+                    <button
+                      disabled={pending}
+                      className="secondary"
+                      onClick={() => void enterRoom("create")}
+                    >
+                      友達を招待
+                    </button>
+                  </>
+                ) : mode === "cpu" ? (
+                  <button
+                    className="secondary"
+                    onClick={() => {
+                      setPaused(!paused);
+                      sendReady(paused);
+                    }}
+                  >
+                    {paused ? "再開" : "一時停止"}
+                  </button>
+                ) : inviteURL && !game?.ready ? (
+                  <>
+                    <button
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard.writeText(inviteURL);
+                          setCopied("コピーしました");
+                        } catch {
+                          setCopied(inviteURL);
+                        }
+                      }}
+                    >
+                      招待リンクをコピー
+                    </button>
+                    <a href="/?arena=1">戻る</a>
+                  </>
+                ) : null}
+                {copied && !game?.ready && <span role="status">{copied}</span>}
+              </div>
+            )}
             {game?.ended && clip.length > 0 && (
               <Replay
                 audio={audio}
@@ -608,7 +744,7 @@ export default function App() {
               />
             )}
             <div className="corner">
-              {!roomId && !active && (
+              {!manual && !roomId && !active && (
                 <button
                   onClick={() => {
                     setHandsFree(true);
@@ -632,14 +768,20 @@ export default function App() {
               >
                 BGM・実況・効果音 {sound ? "ON" : "OFF"}
               </button>
-              <span>
-                肩ごと左右に移動 → ステップ ／ 頭だけ傾ける → ウィーブ
-              </span>
+              {manual ? (
+                <span>タッチ・マウス・キーボード・ゲームパッド対応</span>
+              ) : (
+                <span>
+                  肩ごと左右に移動 → ステップ ／ 頭だけ傾ける → ウィーブ
+                </span>
+              )}
             </div>
             <League
               ranked={!!game?.ranked}
               ended={!!game?.ended}
-              ready={calibrated && (!roomId || !!game?.ended)}
+              ready={
+                !pending && (manual || calibrated) && (!roomId || !!game?.ended)
+              }
               join={() => void enterRoom("ranked")}
             />
             {game?.ranked && !game.ready && !game.ended && (
@@ -653,29 +795,51 @@ export default function App() {
               <p>
                 黄色のスタミナは1発で12消費し、毎秒16回復。足りないときは少し休もう。30秒×3ラウンド終了時は残りHPで判定。
               </p>
+              {manual ? (
+                <>
+                  <p>
+                    リングの左側をタップでジャブ、右側でストレート。横に払うとフック、上に払うとアッパー。動かし始めた側の手で打ちます。長押しでガード、下に払うとダック。マウスは左・右クリックとドラッグで操作。
+                  </p>
+                  <p>
+                    キーボード ／ J・K でジャブ・ストレート、U・I
+                    で左右フック、N・M で左右アッパー。A・D で移動、Q・E
+                    でウィーブ、S でダック、スペースでガード。
+                  </p>
+                  <p>
+                    標準ゲームパッド ／
+                    ボタンを押して接続。左・下のボタンでジャブ・ストレート、上・右で左右フック、L1・R1
+                    で左右アッパー、トリガーでガード。左スティックか十字キーの左右で移動、下でダック。
+                  </p>
+                </>
+              ) : (
+                <p>
+                  左手を前へ出すとジャブ、右手ならストレート。横から内側に動かすとフック、下から上に動かすとアッパー。左右どちらの手でも使えます。
+                </p>
+              )}
               <p>
-                左手を前へ出すとジャブ、右手ならストレート。横から内側に動かすとフック、下から上に動かすとアッパー。左右どちらの手でも使えます。
-              </p>
-              <p>
-                フックにはダック、アッパーには横移動。両手を顔の横に戻すとガード。中央に戻ってから次の動きへ。周囲を空け、手が画面に当たらない距離で小さく動いてください。
+                フックにはダック、アッパーには横移動。
+                {!manual &&
+                  "両手を顔の横に戻すとガード。周囲を空けて動いてください。"}
               </p>
             </details>
           </>
         )}
-        <Controls
-          video={video}
-          canvas={canvas}
-          cameraStatus={cameraStatus}
-          networkStatus={networkStatus}
-          calibrated={calibrated}
-          motion={motion}
-          canJoin={Boolean(roomId && !game)}
-          inviteURL={inviteURL}
-          onStartCamera={() => void startCamera()}
-          onStopCamera={stopCameraNow}
-          onCalibrate={calibrate}
-          onEnterRoom={(choice) => void enterRoom(choice)}
-        />
+        {(!arena || !manual) && (
+          <Controls
+            video={video}
+            canvas={canvas}
+            cameraStatus={cameraStatus}
+            networkStatus={networkStatus}
+            calibrated={calibrated}
+            motion={motion}
+            canJoin={Boolean(roomId && !game)}
+            inviteURL={inviteURL}
+            onStartCamera={() => void startCamera()}
+            onStopCamera={stopCameraNow}
+            onCalibrate={calibrate}
+            onEnterRoom={(choice) => void enterRoom(choice)}
+          />
+        )}
         {error && (
           <p className="error" role="alert">
             {error}

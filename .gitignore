@@ -4,3 +4,4 @@ coverage/
 *.tsbuildinfo
 server/server
 .DS_Store
+.cloudflare/

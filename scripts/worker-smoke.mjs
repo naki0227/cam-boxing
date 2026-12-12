@@ -23,10 +23,7 @@ function nextState(socket, predicate) {
 }
 
 async function connect(credentials) {
-  const url = new URL(
-    "/api/rooms/" + credentials.roomId + "/ws",
-    base,
-  );
+  const url = new URL("/api/rooms/" + credentials.roomId + "/ws", base);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
   url.searchParams.set("token", credentials.token);
   const socket = new WebSocket(url);

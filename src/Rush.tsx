@@ -1,3 +1,4 @@
+import { saveResult } from "./resultCard";
 import { useState, useEffect, useRef, type RefObject } from "react";
 
 type Mode = "tap" | "cam";
@@ -15,62 +16,52 @@ function best(mode: Mode) {
   }
 }
 
+type Phase = "idle" | "setup" | "play" | "done";
+function Icon({ camera = false }: { camera?: boolean }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="21"
+      height="21"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {camera ? (
+        <>
+          <rect x="2" y="6" width="13" height="12" rx="2" />
+          <path d="M15 10l7-4v12l-7-4Z" />
+        </>
+      ) : (
+        <path d="M9 12V5a2 2 0 0 1 4 0v6l6 2q2 1 1 4l-1 5H9l-6-8q0-3 3-2l3 3ZM5 8a6 6 0 1 1 12 0" />
+      )}
+    </svg>
+  );
+}
 export function Rush({
   punch,
   calibrated,
+  stop,
 }: {
   punch: RefObject<() => void>;
   calibrated: boolean;
+  stop: () => void;
 }) {
   const [mode, setMode] = useState<Mode>(invited);
-  const [phase, setPhase] = useState<"idle" | "play" | "done">("idle");
+  const [phase, setPhase] = useState<Phase>("idle");
   const [count, setCount] = useState(0);
+  const [record, setRecord] = useState(false);
   const [left, setLeft] = useState(15);
   const [copy, setCopy] = useState("");
+  const [sound, setSound] = useState(false);
+  const audio = useRef<AudioContext | null>(null);
   const end = useRef(0);
   const score = useRef(0);
-  const panel = useRef<HTMLElement>(null);
-  function hit() {
-    const now = performance.now();
-    if (now >= end.current - 15000 && now < end.current)
-      setCount(++score.current);
-  }
-  useEffect(() => {
-    if (phase !== "play") return;
-    if (mode === "cam") punch.current = hit;
-    const timer = setInterval(() => {
-      const ms = end.current - performance.now();
-      setLeft(Math.max(0, Math.ceil(ms / 100) / 10));
-      if (ms <= 0) {
-        clearInterval(timer);
-        try {
-          localStorage.setItem(
-            "rush:" + mode,
-            String(Math.max(best(mode), score.current)),
-          );
-        } catch {
-          /* Private browsing */
-        }
-        setPhase("done");
-      }
-    }, 40);
-    return () => {
-      clearInterval(timer);
-      punch.current = () => {};
-    };
-  }, [mode, phase, punch]);
-  function start() {
-    score.current = 0;
-    setCount(0);
-    setCopy("");
-    const delay = mode === "cam" ? 3000 : 0;
-    end.current = performance.now() + 15000 + delay;
-    setLeft(15 + delay / 1000);
-    setPhase("play");
-    panel.current?.scrollIntoView({ block: "center" });
-  }
-  const label = mode === "cam" ? "カメラ" : "タップ";
+  const cam = mode === "cam";
   const goal = mode === invited ? target : null;
+  const label = cam ? "カメラ" : "タップ";
   const url = location.origin + "/?rush=" + mode + "&beat=" + count;
   const tweet = new URLSearchParams({
     text:
@@ -81,120 +72,286 @@ export function Rush({
       "でこの記録を超えられる？ #CamBoxing #15秒ラッシュ",
     url,
   });
+  function tone(hz: number, duration: number) {
+    const ctx = audio.current;
+    if (!ctx) return;
+    const osc = ctx.createOscillator(),
+      gain = ctx.createGain(),
+      t = ctx.currentTime;
+    osc.frequency.setValueAtTime(hz, t);
+    osc.frequency.exponentialRampToValueAtTime(
+      hz > 500 ? hz * 0.98 : 45,
+      t + duration,
+    );
+    gain.gain.setValueAtTime(0.13, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + duration);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start();
+    osc.stop(t + duration);
+  }
+  function hit() {
+    const now = performance.now();
+    if (now >= end.current - 15000 && now < end.current) {
+      setCount(++score.current);
+      tone(150 + (score.current % 10) * 10, 0.11);
+    }
+  }
+  useEffect(() => {
+    if (phase !== "play") return;
+    if (cam) punch.current = hit;
+    let last = 19;
+    const timer = setInterval(() => {
+      const ms = end.current - performance.now();
+      const seconds = Math.ceil(ms / 1000);
+      if (seconds !== last && (seconds >= 15 || seconds <= 3))
+        tone(
+          seconds <= 0 ? 1100 : seconds === 15 ? 880 : 650,
+          seconds <= 0 ? 0.8 : 0.16,
+        );
+      last = seconds;
+      setLeft(Math.max(0, Math.ceil(ms / 100) / 10));
+      if (ms <= 0) {
+        clearInterval(timer);
+        const previous = best(mode);
+        setRecord(score.current > previous);
+        try {
+          localStorage.setItem(
+            "rush:" + mode,
+            String(Math.max(previous, score.current)),
+          );
+        } catch {
+          /* Storage unavailable */
+        }
+        if (cam) stop();
+        setPhase("done");
+      }
+    }, 40);
+    return () => {
+      clearInterval(timer);
+      punch.current = () => {};
+    };
+  }, [mode, phase, punch, cam]);
+  function start() {
+    if (cam && !calibrated) {
+      setPhase("setup");
+      return;
+    }
+    score.current = 0;
+    setCount(0);
+    setCopy("");
+    end.current = performance.now() + 18000;
+    setLeft(18);
+    setPhase("play");
+    window.scrollTo(0, 0);
+  }
+  function back() {
+    end.current = 0;
+    if (cam) stop();
+    setPhase("idle");
+    setCount(0);
+    setCopy("");
+  }
+  const supportLink = support &&
+    /^https:\/\/buy\.stripe\.com\//.test(support) && (
+      <a href={support} rel="noreferrer" target="_blank">
+        開発を応援する ↗
+      </a>
+    );
   return (
-    <section id="rush" className="rush" ref={panel}>
-      <div>
-        <b className="eyebrow">15 SEC RUSH / {label}</b>
-        <h2>
-          {phase === "done"
-            ? goal === null
-              ? "ラッシュ終了！"
-              : count > goal
-                ? "記録更新！"
-                : count === goal
-                  ? "引き分け！"
-                  : "あと" + (goal - count + 1) + "発で勝利！"
-            : phase === "play"
-              ? left > 15
-                ? "構えて！ " + Math.ceil(left - 15)
-                : "残り " + left.toFixed(1) + " 秒"
-              : goal === null
-                ? "15秒で何発打てる？"
-                : goal + "発を超えられる？"}
-        </h2>
-        <p>
-          自己ベスト {best(mode)} 発
-          {goal !== null && " · 挑戦記録 " + goal + " 発"}
-        </p>
-        {phase === "idle" && (
-          <p>
-            {mode === "tap"
-              ? "スタート後、丸い的を連打！"
-              : "周囲を空け、無理のない速さでシャドーボクシング。開始まで3秒。"}
-          </p>
-        )}
-        <div className="actions">
-          {phase !== "play" && (
-            <>
-              {mode === "cam" && !calibrated ? (
-                <a href="#setup">カメラを起動して基準を設定 ↓</a>
-              ) : (
-                <button onClick={start}>
-                  {phase === "done" ? "もう一度" : label + "でスタート"}
-                </button>
-              )}
-              {phase === "idle" && (
+    <section className={"rush " + phase}>
+      {phase !== "play" && (
+        <button
+          className="audio"
+          aria-pressed={sound}
+          onClick={() => {
+            if (sound) {
+              void audio.current?.close();
+              audio.current = null;
+            } else {
+              audio.current = new AudioContext();
+              tone(880, 0.18);
+            }
+            setSound(!sound);
+          }}
+        >
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 20 20"
+            stroke="currentColor"
+            strokeWidth="1.7"
+            fill="none"
+            aria-hidden="true"
+          >
+            <path d="M2 8h3l5-4v12l-5-4H2Z" />
+            <path
+              d={sound ? "M13 7q3 3 0 6M16 4q5 6 0 12" : "M13 8l5 5m0-5-5 5"}
+            />
+          </svg>
+          {sound ? "ON" : "OFF"}
+        </button>
+      )}
+      {phase === "idle" && (
+        <>
+          <div className="hero">
+            <div className="kicker">TIME ATTACK</div>
+            <h1>
+              15 SEC
+              <br />
+              <em>RUSH</em>
+            </h1>
+            <h2>
+              {goal === null
+                ? "15秒で、何発打てる？"
+                : goal + "発の記録を超えられる？"}
+            </h2>
+            <div className="pick">
+              {(["tap", "cam"] as const).map((m) => (
                 <button
-                  className="switch"
-                  onClick={() => setMode(mode === "tap" ? "cam" : "tap")}
+                  key={m}
+                  aria-pressed={mode === m}
+                  onClick={() => setMode(m)}
                 >
-                  {mode === "tap" ? "カメラ" : "タップ"}に切替
+                  <Icon camera={m === "cam"} />
+                  {m === "tap" ? "タップ" : "カメラ"}
                 </button>
-              )}
-              {phase === "done" && (
-                <>
-                  <a
-                    className="share"
-                    target="_blank"
-                    rel="noreferrer"
-                    href={"https://twitter.com/intent/tweet?" + tweet}
-                  >
-                    𝕏 で挑戦状を送る
-                  </a>
-                  <button
-                    className="switch"
-                    onClick={async () => {
-                      try {
-                        await navigator.clipboard.writeText(url);
-                        setCopy("コピーしました");
-                      } catch {
-                        setCopy(url);
-                      }
-                    }}
-                  >
-                    リンクをコピー
-                  </button>
-                  <button
-                    className="switch"
-                    onClick={() => {
-                      setPhase("idle");
-                      setCount(0);
-                      setCopy("");
-                    }}
-                  >
-                    モード選択
-                  </button>
-                </>
-              )}
-            </>
+              ))}
+            </div>
+            <p>
+              {cam
+                ? "上半身を映してパンチ。映像は端末内だけ。"
+                : "合図が出たら、画面の的をひたすら連打！"}
+            </p>
+            <button className="go" onClick={start}>
+              {cam ? "カメラを準備" : "スタート"}
+              <span>❯❯</span>
+            </button>
+            <div className="best">
+              自己ベスト <b>{best(mode)}</b> HITS
+            </div>
+          </div>
+          <nav>
+            <a href="/?arena=1">
+              <b>VS</b> CPU・友達と対戦 <span>→</span>
+            </a>
+            {supportLink}
+          </nav>
+        </>
+      )}
+      {phase === "setup" && (
+        <div className="prepare">
+          <button className="exit" onClick={back}>
+            ← 戻る
+          </button>
+          <h2>カメラの準備</h2>
+          <p>周囲を空けて、無理のない速さで動いてください。</p>
+          {calibrated && (
+            <button className="go" onClick={start}>
+              スタート ❯
+            </button>
           )}
         </div>
-        {copy && <p role="status">{copy}</p>}
-        {phase !== "play" && (
-          <div className="links">
-            <a href="#match">CPU・友達と対戦 ↓</a>
-            {support && /^https:\/\/buy\.stripe\.com\//.test(support) && (
-              <a href={support} rel="noreferrer" target="_blank">
-                開発を応援する ↗
-              </a>
-            )}
-          </div>
-        )}
-      </div>
-      <button
-        aria-label="パンチ"
-        className="pad"
-        disabled={mode !== "tap" || phase !== "play"}
-        onClick={hit}
-      >
-        <strong key={count}>{phase === "idle" ? "15" : count}</strong>
-        {phase === "idle" ? "SEC" : "HITS"}
-      </button>
+      )}
       {phase === "play" && (
-        <div
-          className="clock"
-          style={{ width: Math.min(left / 15, 1) * 100 + "%" }}
-        />
+        <div className="fight">
+          <button className="exit" onClick={back}>
+            × 中断
+          </button>
+          <div className="kicker">{label} / 15 SEC RUSH</div>
+          <div className={left <= 3 ? "time urgent" : "time"}>
+            {Math.min(15, left).toFixed(1)} <small>SEC</small>
+          </div>
+          <button
+            className="pad"
+            aria-label="パンチ"
+            disabled={cam || left > 15}
+            style={{
+              background:
+                "conic-gradient(#ff3927 " +
+                Math.min(left / 15, 1) * 360 +
+                "deg,#ffffff26 0deg)",
+            }}
+            onClick={hit}
+          >
+            <strong key={left > 15 ? Math.ceil(left) : count}>
+              {left > 15 ? Math.ceil(left - 15) : count}
+            </strong>
+            {left > 15 ? "READY" : "HITS"}
+          </button>
+          <h2>{left > 15 ? "構えて！" : cam ? "パンチ！" : "的を連打！"}</h2>
+          <p>
+            {goal === null
+              ? "自己ベスト " + best(mode) + " 発"
+              : count > goal
+                ? "挑戦成功！"
+                : "あと " + (goal - count + 1) + " 発で勝利"}
+          </p>
+        </div>
+      )}
+      {phase === "done" && (
+        <div className="hero result">
+          <div className="kicker">
+            {record ? "NEW BEST" : "TIME UP"} / {label}
+          </div>
+          <h1>
+            {count} <em>HITS</em>
+          </h1>
+          <h2>
+            {goal === null
+              ? record
+                ? "自己ベスト更新！"
+                : "ラッシュ終了！"
+              : count > goal
+                ? "挑戦成功！"
+                : count === goal
+                  ? "引き分け！"
+                  : "あと" + (goal - count + 1) + "発で勝利！"}
+          </h2>
+          <p>15秒ラッシュ / 自己ベスト {best(mode)} 発</p>
+          <a
+            className="go share"
+            target="_blank"
+            rel="noreferrer"
+            href={"https://twitter.com/intent/tweet?" + tweet}
+          >
+            𝕏 で挑戦状を送る ↗
+          </a>
+          <div className="pick">
+            <button onClick={start}>もう一度</button>
+            <button
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(url);
+                  setCopy("コピーしました");
+                } catch {
+                  setCopy(url);
+                }
+              }}
+            >
+              リンクをコピー
+            </button>
+          </div>
+          <button
+            className="download"
+            onClick={async () => {
+              try {
+                await saveResult(count, mode);
+                setCopy("保存した画像をXの投稿画面で添付できます");
+              } catch {
+                setCopy(
+                  "画像を作れませんでした。リンクをコピーして共有できます。",
+                );
+              }
+            }}
+          >
+            ↓ リザルト画像を保存
+          </button>
+          {copy && <p role="status">{copy}</p>}
+          <button className="exit" onClick={back}>
+            ← モード選択へ
+          </button>
+          {supportLink}
+        </div>
       )}
     </section>
   );

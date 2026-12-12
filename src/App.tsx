@@ -1,13 +1,14 @@
 import { Rush } from "./Rush";
 import { useEffect, useRef, useState } from "react";
 import type { NormalizedLandmark } from "@mediapipe/tasks-vision";
-import { Arena } from "./Arena";
+import { lazy, Suspense } from "react";
 import { Controls } from "./Controls";
-import { BrandMark } from "./Visuals";
+
 import { MotionDetector, type Action, type Motion } from "./motion";
 import type { PoseTracker } from "./pose";
 import "./style.css";
 
+const Arena = lazy(() => import("./Arena").then((m) => ({ default: m.Arena })));
 type Credentials = { roomId: string; token: string };
 type Game = {
   type: "state";
@@ -43,6 +44,7 @@ export default function App() {
   const points = useRef<NormalizedLandmark[] | undefined>(undefined);
   const socket = useRef<WebSocket | null>(null);
   const lastStance = useRef<Action>("neutral");
+  const attempt = useRef(0);
   const stopCamera = useRef<(() => void) | null>(null);
 
   useEffect(() => {
@@ -118,8 +120,10 @@ export default function App() {
         );
       const credentials = (await response.json()) as Credentials;
       const url = new URL(location.href);
-      if (choice === "cpu") url.searchParams.delete("room");
-      else url.searchParams.set("room", credentials.roomId);
+      if (choice === "cpu") {
+        url.searchParams.delete("room");
+        url.searchParams.set("arena", "1");
+      } else url.searchParams.set("room", credentials.roomId);
       history.replaceState(null, "", url);
       setGame(null);
       setMode(choice === "cpu" ? "cpu" : "pvp");
@@ -131,6 +135,7 @@ export default function App() {
   }
 
   async function startCamera() {
+    const id = ++attempt.current;
     setError("");
     if (!navigator.mediaDevices?.getUserMedia) {
       setError("カメラには localhost または HTTPS が必要です。");
@@ -142,6 +147,10 @@ export default function App() {
       setCameraStatus("モデルを読み込み中");
       const { createPoseTracker, drawSkeleton } = await import("./pose");
       tracker = await createPoseTracker();
+      if (id !== attempt.current) {
+        tracker.close();
+        return;
+      }
       stream = await navigator.mediaDevices.getUserMedia({
         audio: false,
         video: {
@@ -150,7 +159,7 @@ export default function App() {
           height: { ideal: 480 },
         },
       });
-      if (!video.current || !canvas.current) {
+      if (id !== attempt.current || !video.current || !canvas.current) {
         tracker.close();
         stream.getTracks().forEach((track) => track.stop());
         return;
@@ -160,6 +169,11 @@ export default function App() {
       const runningStream = stream;
       element.srcObject = stream;
       await element.play();
+      if (id !== attempt.current) {
+        tracker.close();
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
       let frame = 0;
       let lastDetection = 0;
       let lastMotionUI = 0;
@@ -198,6 +212,7 @@ export default function App() {
     } catch (cause) {
       tracker?.close();
       stream?.getTracks().forEach((track) => track.stop());
+      if (id !== attempt.current) return;
       setCameraStatus("停止中");
       setError(
         cause instanceof Error
@@ -217,6 +232,8 @@ export default function App() {
   }
 
   function stopCameraNow() {
+    attempt.current++;
+    setError("");
     sendReady(false);
     stopCamera.current?.();
     stopCamera.current = null;
@@ -250,100 +267,86 @@ export default function App() {
           ? "カメラを起動して基準を設定"
           : "対戦相手を待っています"
         : "カメラをつないでルームを作ろう";
+  const arena = Boolean(
+    roomId || new URLSearchParams(location.search).has("arena"),
+  );
   return (
-    <main className="shell">
-      <header className="topbar">
-        <div className="brand">
-          <BrandMark />
-          <div>
-            <strong>
-              CAM <em>BOXING</em>
-            </strong>
-            <span>CAMERA-POWERED BOXING</span>
-          </div>
-        </div>
-        <div className="topbar-meta">
+    <main className={arena ? "shell arena" : "lobby"}>
+      <header className="mast">
+        <a className="logo" href="/" aria-label="Cam Boxing ホーム">
+          <i />
+          CAM <em>BOXING</em>
+        </a>
+        {arena ? (
+          <a href="/">← ラッシュに戻る</a>
+        ) : (
           <details className="install">
-            <summary>アプリで遊ぶ</summary>
+            <summary>＋ アプリで遊ぶ</summary>
             <p>
               iPhone は Safari の共有、Android は Chrome
-              のメニューから「ホーム画面に追加」を選択。X
+              のメニューで「ホーム画面に追加」を選択してください。X
               内では外部ブラウザで開いてください。
             </p>
           </details>
-          <span className="privacy">
-            <i /> 映像は端末内だけ
-          </span>
-        </div>
+        )}
       </header>
-      {!roomId && <Rush punch={punch} calibrated={calibrated} />}
+      {!arena && (
+        <Rush punch={punch} calibrated={calibrated} stop={stopCameraNow} />
+      )}
       <div id="match">
-        <div className="intro">
-          <div>
-            <span className="eyebrow">STEP INTO THE RING</span>
-            <h1>
-              カメラの前が、
-              <br />
-              <em>リングになる。</em>
-            </h1>
-          </div>
-          <p>
-            拳を伸ばして打つ。構えて守る。身体の動きで、友達と向き合うボクシング。
-          </p>
-        </div>
-        <section className="game-panel">
-          <div className="arena-topline">
-            <span>
-              <i /> {game?.ready ? "LIVE ARENA" : "ARENA PREVIEW"}
-            </span>
-            <span>FIRST PERSON VIEW</span>
-          </div>
-          <div className="scoreboard">
-            <div className="score-box">
-              <div className="score-label">
-                <span>01 / YOU</span>
-                <strong>
-                  {ownHP}
-                  <small>HP</small>
-                </strong>
+        {arena && (
+          <>
+            <section className="game-panel">
+              <div className="arena-topline">
+                <span>
+                  <i /> {game?.ready ? "LIVE ARENA" : "ARENA PREVIEW"}
+                </span>
+                <span>FIRST PERSON VIEW</span>
               </div>
-              <div className="meter">
-                <i style={{ width: `${ownHP}%` }} />
+              <div className="scoreboard">
+                <div className="score-box">
+                  <div className="score-label">
+                    <span>01 / YOU</span>
+                    <strong>
+                      {ownHP}
+                      <small>HP</small>
+                    </strong>
+                  </div>
+                  <div className="meter">
+                    <i style={{ width: `${ownHP}%` }} />
+                  </div>
+                </div>
+                <b>VS</b>
+                <div className="score-box">
+                  <div className="score-label">
+                    <span>02 / {mode === "cpu" ? "CPU" : "OPPONENT"}</span>
+                    <strong>
+                      {enemyHP}
+                      <small>HP</small>
+                    </strong>
+                  </div>
+                  <div className="meter enemy">
+                    <i style={{ width: `${enemyHP}%` }} />
+                  </div>
+                </div>
               </div>
-            </div>
-            <b>VS</b>
-            <div className="score-box">
-              <div className="score-label">
-                <span>02 / {mode === "cpu" ? "CPU" : "OPPONENT"}</span>
-                <strong>
-                  {enemyHP}
-                  <small>HP</small>
-                </strong>
+              <Suspense fallback={<p>リングを準備中…</p>}>
+                <Arena
+                  stance={game?.stances[1 - (game?.you ?? 0)] ?? "neutral"}
+                  enemyHP={enemyHP}
+                  event={game?.event ?? ""}
+                />
+              </Suspense>
+              <div className="target-reticle" aria-hidden="true">
+                <span />
               </div>
-              <div className="meter enemy">
-                <i style={{ width: `${enemyHP}%` }} />
+              <div className="arena-caption">
+                <span className="caption-dash" />
+                {matchMessage}
+                <span className="caption-dash" />
               </div>
-            </div>
-          </div>
-          <Arena
-            stance={game?.stances[1 - (game?.you ?? 0)] ?? "neutral"}
-            enemyHP={enemyHP}
-            event={game?.event ?? ""}
-          />
-          <div className="target-reticle" aria-hidden="true">
-            <span />
-          </div>
-          <div className="arena-caption">
-            <span className="caption-dash" />
-            {matchMessage}
-            <span className="caption-dash" />
-          </div>
-        </section>
-        <div id="setup" />
-        {calibrated && !roomId && (
-          <a className="back" href="#rush">
-            ↑ 15秒ラッシュへ戻る
-          </a>
+            </section>
+          </>
         )}
         <Controls
           video={video}
@@ -365,12 +368,14 @@ export default function App() {
           </p>
         )}
       </div>
-      <footer>
-        <span>CAM BOXING · 15 SEC RUSH</span>
-        <span>
-          周囲に十分なスペースを確保して遊んでください。認識と当たり判定は調整中です。
-        </span>
-      </footer>
+      {arena && (
+        <footer>
+          <span>CAM BOXING · 15 SEC RUSH</span>
+          <span>
+            周囲に十分なスペースを確保して遊んでください。認識と当たり判定は調整中です。
+          </span>
+        </footer>
+      )}
     </main>
   );
 }

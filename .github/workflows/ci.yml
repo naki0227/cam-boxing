@@ -17,6 +17,21 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - run: npx cf deploy --prebuilt --dry-run
+      - name: Worker API and WebSocket integration
+        run: |
+          npm run dev -- --port 8788 > /tmp/cam-boxing-worker.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8788/api/health >/dev/null; then
+              npm run test:worker
+              exit $?
+            fi
+            sleep 1
+          done
+          cat /tmp/cam-boxing-worker.log
+          exit 1
   server:
     runs-on: ubuntu-latest
     defaults:

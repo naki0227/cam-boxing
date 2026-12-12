@@ -1,0 +1,36 @@
+name: Prepare Cloudflare dependencies
+on:
+  push:
+    branches: [deploy/cloudflare-workers]
+    paths: [.github/workflows/prepare-cloudflare.yml]
+permissions:
+  contents: read
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - run: npm install --save-dev --save-exact cf@1 @cloudflare/vite-plugin@2
+      - name: Emit generated dependency files
+        run: |
+          node --input-type=module <<'JS'
+          import { readFileSync } from 'node:fs';
+          for (const name of ['package.json', 'package-lock.json']) {
+            const data = readFileSync(name).toString('base64');
+            for (let i = 0; i < data.length; i += 4000) {
+              console.log('LOCKDATA:' + name + ':' + data.slice(i, i + 4000));
+            }
+            console.log('LOCKEND:' + name + ':' + data.length);
+          }
+          JS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cloudflare-dependency-lock
+          path: |
+            package.json
+            package-lock.json

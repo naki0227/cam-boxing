@@ -4,13 +4,23 @@ import type { NormalizedLandmark } from "@mediapipe/tasks-vision";
 import { lazy, Suspense } from "react";
 import { Controls } from "./Controls";
 
-import { MotionDetector, type Action, type Motion } from "./motion";
+import {
+  Hold,
+  gesture,
+  moves,
+  validPose,
+  MotionDetector,
+  type Action,
+  type Motion,
+} from "./motion";
 import type { PoseTracker } from "./pose";
 import "./style.css";
 
 const Arena = lazy(() => import("./Arena").then((m) => ({ default: m.Arena })));
 type Credentials = { roomId: string; token: string };
+export type Strike = { seq: number; move: Action; hit: boolean };
 type Game = {
+  strikes: [Strike, Strike];
   type: "state";
   mode: "pvp" | "cpu";
   you: number;
@@ -22,7 +32,16 @@ type Game = {
   event: string;
 };
 export default function App() {
-  const punch = useRef<() => void>(() => {});
+  const [progress, setProgress] = useState(0);
+  const hold = useRef(new Hold());
+  const [paused, setPaused] = useState(false);
+  const [sound, setSound] = useState(false);
+  const audio = useRef<AudioContext | null>(null);
+  const [handsFree, setHandsFree] = useState(false);
+  const [rushWait, setRushWait] = useState<"start" | "again" | null>(null);
+  const rushStart = useRef<() => void>(() => {});
+  const observe = useRef<(now: number) => void>(() => {});
+  const punch = useRef<(move: Action) => void>(() => {});
   const initialRoom = new URLSearchParams(location.search).get("room") ?? "";
   const [roomId, setRoomId] = useState(initialRoom);
   const [cameraStatus, setCameraStatus] = useState("停止中");
@@ -57,6 +76,25 @@ export default function App() {
     };
   }, []);
 
+  function pauseCPU() {
+    if (modeRef.current !== "cpu" || !calibratedRef.current) return;
+    sendReady(false);
+    calibratedRef.current = false;
+    setCalibrated(false);
+    detector.current = new MotionDetector();
+    lastStance.current = "neutral";
+    setPaused(true);
+  }
+  useEffect(() => {
+    const hidden = () => {
+      if (document.hidden) pauseCPU();
+    };
+    document.addEventListener("visibilitychange", hidden);
+    return () => {
+      document.removeEventListener("visibilitychange", hidden);
+      void audio.current?.close();
+    };
+  }, []);
   function send(action: Action) {
     if (socket.current?.readyState === WebSocket.OPEN) {
       socket.current.send(JSON.stringify({ type: "input", action }));
@@ -86,10 +124,15 @@ export default function App() {
     setRoomId(credentials.roomId);
     setNetworkStatus("接続中");
     ws.onopen = () => {
+      if (socket.current !== ws) return;
       setNetworkStatus("接続済み");
-      if (calibratedRef.current) sendReady(true);
+      if (calibratedRef.current) {
+        sendReady(true);
+        send(lastStance.current);
+      }
     };
     ws.onmessage = (message) => {
+      if (socket.current !== ws) return;
       const next = JSON.parse(message.data) as Game;
       if (next.type === "state") {
         setGame(next);
@@ -99,7 +142,9 @@ export default function App() {
     };
     ws.onerror = () =>
       setError("接続できません。Goサーバーを起動して再試行してください。");
-    ws.onclose = () => setNetworkStatus("切断");
+    ws.onclose = () => {
+      if (socket.current === ws) setNetworkStatus("切断");
+    };
   }
 
   async function enterRoom(choice: "create" | "join" | "cpu") {
@@ -177,11 +222,16 @@ export default function App() {
       let frame = 0;
       let lastDetection = 0;
       let lastMotionUI = 0;
+      let lostSince = 0;
       const loop = (now: number) => {
         if (now - lastDetection >= 33 && element.readyState >= 2) {
           lastDetection = now;
           points.current = runningTracker.detect(element, now);
           drawSkeleton(canvas.current!, points.current);
+          if (validPose(points.current)) lostSince = 0;
+          else if (!lostSince) lostSince = now;
+          else if (now - lostSince > 850) pauseCPU();
+          observe.current(now);
           const result = detector.current.update(points.current, now);
           if (result.punch || now - lastMotionUI >= 100) {
             setMotion(result);
@@ -192,12 +242,14 @@ export default function App() {
             lastStance.current = result.stance;
           }
           if (result.punch) {
-            punch.current();
+            punch.current(result.punch);
             send(result.punch);
             window.setTimeout(() => send(lastStance.current), 300);
           }
           setCameraStatus(
-            points.current ? "骨格を追跡中" : "身体を画面に入れてください",
+            validPose(points.current)
+              ? "骨格を追跡中"
+              : "身体を画面に入れてください",
           );
         }
         frame = requestAnimationFrame(loop);
@@ -224,6 +276,7 @@ export default function App() {
 
   function calibrate() {
     if (points.current && detector.current.calibrate(points.current)) {
+      setPaused(false);
       setCalibrated(true);
       calibratedRef.current = true;
       sendReady(true);
@@ -232,6 +285,10 @@ export default function App() {
   }
 
   function stopCameraNow() {
+    setPaused(false);
+    setHandsFree(false);
+    setProgress(0);
+    hold.current = new Hold();
     attempt.current++;
     setError("");
     sendReady(false);
@@ -270,8 +327,61 @@ export default function App() {
   const arena = Boolean(
     roomId || new URLSearchParams(location.search).has("arena"),
   );
+  const rematch = Boolean(game?.ended && mode === "cpu");
+  const waiting = arena
+    ? rematch
+      ? "again"
+      : !calibrated && (handsFree || roomId)
+        ? "start"
+        : null
+    : rushWait;
+  useEffect(() => {
+    observe.current = (now) => {
+      const value = hold.current.update(
+        Boolean(waiting) && gesture(points.current, waiting === "again"),
+        now,
+      );
+      setProgress(Math.round(value * 100));
+      if (value !== 1) return;
+      if (!calibratedRef.current) calibrate();
+      if (!calibratedRef.current) return;
+      if (!arena) rushStart.current();
+      else if (rematch || (!roomId && handsFree)) {
+        void enterRoom("cpu");
+        window.scrollTo(0, 0);
+      } else window.scrollTo(0, 0);
+    };
+  });
+  const ownStrike = game?.strikes?.[game.you];
+  const enemyStrike = game?.strikes?.[1 - game.you];
+  useEffect(() => {
+    const ctx = audio.current;
+    if (!ctx || (!ownStrike?.seq && !enemyStrike?.seq)) return;
+    const t = ctx.currentTime + 0.12;
+    function note(freq: number, duration: number, start: number) {
+      if (!ctx) return;
+      const oscillator = ctx.createOscillator(),
+        gain = ctx.createGain();
+      oscillator.frequency.setValueAtTime(freq, start);
+      oscillator.frequency.exponentialRampToValueAtTime(
+        freq > 700 ? freq * 0.99 : 42,
+        start + duration,
+      );
+      gain.gain.setValueAtTime(0.14, start);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+      oscillator.connect(gain).connect(ctx.destination);
+      oscillator.start(start);
+      oscillator.stop(start + duration);
+    }
+    note(192, 0.24, t);
+    if (game?.ended) {
+      note(930, 0.96, t + 0.22);
+      note(1360, 0.85, t + 0.23);
+    }
+  }, [ownStrike?.seq, enemyStrike?.seq, game?.ended]);
+  const active = cameraStatus !== "停止中";
   return (
-    <main className={arena ? "shell arena" : "lobby"}>
+    <main className={arena ? "shell ringside" : "lobby"}>
       <header className="mast">
         <a className="logo" href="/" aria-label="Cam Boxing ホーム">
           <i />
@@ -291,7 +401,14 @@ export default function App() {
         )}
       </header>
       {!arena && (
-        <Rush punch={punch} calibrated={calibrated} stop={stopCameraNow} />
+        <Rush
+          progress={progress}
+          setWait={setRushWait}
+          launch={rushStart}
+          punch={punch}
+          calibrated={calibrated}
+          stop={stopCameraNow}
+        />
       )}
       <div id="match">
         {arena && (
@@ -334,18 +451,95 @@ export default function App() {
                 <Arena
                   stance={game?.stances[1 - (game?.you ?? 0)] ?? "neutral"}
                   enemyHP={enemyHP}
-                  event={game?.event ?? ""}
+                  key={roomId}
+                  own={motion.stance}
+                  strike={ownStrike}
+                  incoming={enemyStrike}
                 />
               </Suspense>
-              <div className="target-reticle" aria-hidden="true">
-                <span />
-              </div>
+              {ownStrike?.seq ? (
+                <div
+                  key={roomId + ownStrike.seq}
+                  className={"impact " + (ownStrike.hit ? "land" : "miss")}
+                >
+                  <strong>{moves[ownStrike.move]}</strong>
+                  <b>{ownStrike.hit ? "HIT −10" : "BLOCK / MISS"}</b>
+                </div>
+              ) : null}
+              {enemyStrike?.seq ? (
+                <div
+                  key={"enemy" + roomId + enemyStrike.seq}
+                  className={enemyStrike.hit ? "damage" : "evade"}
+                >
+                  {enemyStrike.hit ? "−10 HP" : "DEFENSE"}
+                </div>
+              ) : null}
+              {game?.ended && (
+                <div className="finish">
+                  <strong>K.O.</strong>
+                  {matchMessage}
+                </div>
+              )}
+              {waiting && active && (
+                <div className="holdbar" style={{ width: progress + "%" }} />
+              )}
               <div className="arena-caption">
                 <span className="caption-dash" />
-                {matchMessage}
+                {waiting && active
+                  ? rematch
+                    ? "両手を頭より上に1.2秒で再戦"
+                    : paused
+                      ? "一時停止 · 両手を顔の横に1.2秒で再開"
+                      : "顔の横に両手を1.2秒キープ"
+                  : game?.ready && !game.ended && calibrated
+                    ? moves[motion.stance]
+                    : matchMessage}
                 <span className="caption-dash" />
               </div>
             </section>
+            <div className="corner">
+              {!roomId && !active && (
+                <button
+                  onClick={() => {
+                    setHandsFree(true);
+                    void startCamera();
+                  }}
+                >
+                  ハンズフリーでCPU戦を始める
+                </button>
+              )}
+              {active && (
+                <b>
+                  {cameraStatus} ·{" "}
+                  {waiting ? progress + "%" : moves[motion.stance]}
+                </b>
+              )}
+              <button
+                className="secondary"
+                aria-pressed={sound}
+                onClick={() => {
+                  if (sound) {
+                    void audio.current?.close();
+                    audio.current = null;
+                  } else audio.current = new AudioContext();
+                  setSound(!sound);
+                }}
+              >
+                効果音 {sound ? "ON" : "OFF"}
+              </button>
+              <span>
+                肩ごと左右に移動 → ステップ ／ 頭だけ傾ける → ウィーブ
+              </span>
+            </div>
+            <details className="manual">
+              <summary>操作ガイド · 4種類のパンチと回避</summary>
+              <p>
+                左手を前へ出すとジャブ、右手ならストレート。横から内側に動かすとフック、下から上に動かすとアッパー。左右どちらの手でも使えます。
+              </p>
+              <p>
+                フックにはダック、アッパーには横移動。両手を顔の横に戻すとガード。中央に戻ってから次の動きへ。周囲を空け、手が画面に当たらない距離で小さく動いてください。
+              </p>
+            </details>
           </>
         )}
         <Controls

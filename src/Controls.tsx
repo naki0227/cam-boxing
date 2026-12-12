@@ -1,6 +1,6 @@
 import type { RefObject } from "react";
 import { ActionSymbol, CameraGuide } from "./Visuals";
-import type { Action, Motion } from "./motion";
+import { moves as labels, type Motion } from "./motion";
 
 type Props = {
   video: RefObject<HTMLVideoElement | null>;
@@ -15,16 +15,6 @@ type Props = {
   onStopCamera: () => void;
   onCalibrate: () => void;
   onEnterRoom: (choice: "create" | "join" | "cpu") => void;
-};
-
-const labels: Record<Action, string> = {
-  neutral: "構える",
-  guard: "ガード",
-  duck: "ダッキング",
-  weave_left: "左ウィービング",
-  weave_right: "右ウィービング",
-  left_punch: "左パンチ",
-  right_punch: "右パンチ",
 };
 
 export function Controls({

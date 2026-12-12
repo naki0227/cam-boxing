@@ -17,6 +17,7 @@ type player struct {
 	hp        int
 	stance    string
 	lastPunch time.Time
+	strike    strike
 }
 
 type room struct {
@@ -29,7 +30,13 @@ type room struct {
 	updated  time.Time
 }
 
+type strike struct {
+	Seq  int    `json:"seq"`
+	Move string `json:"move"`
+	Hit  bool   `json:"hit"`
+}
 type gameState struct {
+	Strikes [2]strike `json:"strikes"`
 	Type    string    `json:"type"`
 	You     int       `json:"you"`
 	HP      [2]int    `json:"hp"`
@@ -91,6 +98,7 @@ func (r *room) snapshot(slot int, event string) gameState {
 	state.Ready = r.players[0] != nil && r.players[1] != nil && r.players[0].conn != nil && ((!r.cpu && r.players[1].conn != nil) || (r.cpu && r.cpuReady))
 	for i, p := range r.players {
 		if p != nil {
+			state.Strikes[i] = p.strike
 			state.HP[i] = p.hp
 			state.Stances[i] = p.stance
 			if r.ended && p.hp > 0 {
@@ -110,15 +118,20 @@ func (r *room) apply(slot int, action string, now time.Time) bool {
 	p := r.players[slot]
 	other := r.players[1-slot]
 	switch action {
-	case "neutral", "guard", "duck", "weave_left", "weave_right":
+	case "neutral", "guard", "duck", "weave_left", "weave_right", "step_left", "step_right":
 		p.stance = action
-	case "left_punch", "right_punch":
+	case "left_punch", "right_punch", "left_hook", "right_hook", "left_upper", "right_upper":
 		if other == nil || (other.conn == nil && !(r.cpu && slot == 0)) || now.Sub(p.lastPunch) < 450*time.Millisecond {
 			return false
 		}
+		p.strike = strike{Seq: p.strike.Seq + 1, Move: action}
 		p.lastPunch = now
 		p.stance = action
-		if other.stance != "guard" && other.stance != "duck" && other.stance != "weave_left" && other.stance != "weave_right" {
+		hook := action == "left_hook" || action == "right_hook"
+		upper := action == "left_upper" || action == "right_upper"
+		lateral := other.stance == "step_left" || other.stance == "step_right" || other.stance == "weave_left" || other.stance == "weave_right"
+		if other.stance != "guard" && (other.stance != "duck" || upper) && (!lateral || hook) {
+			p.strike.Hit = true
 			other.hp -= 10
 			if other.hp <= 0 {
 				other.hp = 0

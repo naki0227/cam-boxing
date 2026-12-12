@@ -1,3 +1,4 @@
+import { moves, type Action } from "./motion";
 import { saveResult } from "./resultCard";
 import { useState, useEffect, useRef, type RefObject } from "react";
 
@@ -42,13 +43,20 @@ function Icon({ camera = false }: { camera?: boolean }) {
 }
 export function Rush({
   punch,
+  progress,
+  launch,
+  setWait,
   calibrated,
   stop,
 }: {
-  punch: RefObject<() => void>;
+  punch: RefObject<(move: Action) => void>;
+  progress: number;
+  launch: RefObject<() => void>;
+  setWait: (v: "start" | "again" | null) => void;
   calibrated: boolean;
   stop: () => void;
 }) {
+  const [last, setLast] = useState<Action | null>(null);
   const [mode, setMode] = useState<Mode>(invited);
   const [phase, setPhase] = useState<Phase>("idle");
   const [count, setCount] = useState(0);
@@ -98,7 +106,11 @@ export function Rush({
   }
   useEffect(() => {
     if (phase !== "play") return;
-    if (cam) punch.current = hit;
+    if (cam)
+      punch.current = (move) => {
+        if (performance.now() >= end.current - 15000) setLast(move);
+        hit();
+      };
     let last = 19;
     const timer = setInterval(() => {
       const ms = end.current - performance.now();
@@ -122,7 +134,6 @@ export function Rush({
         } catch {
           /* Storage unavailable */
         }
-        if (cam) stop();
         setPhase("done");
       }
     }, 40);
@@ -131,11 +142,34 @@ export function Rush({
       punch.current = () => {};
     };
   }, [mode, phase, punch, cam]);
+  useEffect(() => {
+    setWait(
+      cam && phase === "setup"
+        ? "start"
+        : cam && phase === "done" && calibrated
+          ? "again"
+          : null,
+    );
+    launch.current = begin;
+  }, [phase, calibrated, cam, launch, setWait]);
+  const stopRef = useRef(stop);
+  useEffect(() => {
+    stopRef.current = stop;
+  });
+  useEffect(() => {
+    if (!cam || phase !== "done") return;
+    const timeout = setTimeout(() => stopRef.current(), 30000);
+    return () => clearTimeout(timeout);
+  }, [cam, phase]);
   function start() {
     if (cam && !calibrated) {
       setPhase("setup");
       return;
     }
+    begin();
+  }
+  function begin() {
+    setLast(null);
     score.current = 0;
     setCount(0);
     setCopy("");
@@ -244,7 +278,10 @@ export function Rush({
             ← 戻る
           </button>
           <h2>カメラの準備</h2>
-          <p>周囲を空けて、無理のない速さで動いてください。</p>
+          <p>
+            周囲を空けてカメラを起動。顔の横に両手を1.2秒キープで開始。{" "}
+            {progress}%
+          </p>
           {calibrated && (
             <button className="go" onClick={start}>
               スタート ❯
@@ -257,6 +294,11 @@ export function Rush({
           <button className="exit" onClick={back}>
             × 中断
           </button>
+          {cam && last && (
+            <div className="rushMove" key={count}>
+              {moves[last]}
+            </div>
+          )}
           <div className="kicker">{label} / 15 SEC RUSH</div>
           <div className={left <= 3 ? "time urgent" : "time"}>
             {Math.min(15, left).toFixed(1)} <small>SEC</small>
@@ -346,6 +388,12 @@ export function Rush({
           >
             ↓ リザルト画像を保存
           </button>
+          {cam && calibrated && (
+            <p>
+              カメラ作動中 · 両手を頭より上に1.2秒で再戦 {progress}%{" "}
+              <button onClick={stop}>停止</button> 30秒後に自動停止
+            </p>
+          )}
           {copy && <p role="status">{copy}</p>}
           <button className="exit" onClick={back}>
             ← モード選択へ

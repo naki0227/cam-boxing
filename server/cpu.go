@@ -6,6 +6,8 @@ import "time"
 var cpuPattern = [...]string{
 	"neutral", "guard", "neutral", "left_punch",
 	"neutral", "guard", "neutral", "right_punch",
+	"neutral", "duck", "neutral", "left_hook",
+	"neutral", "step_right", "neutral", "right_upper",
 }
 
 func (r *room) runCPU(done <-chan struct{}) {

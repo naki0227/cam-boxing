@@ -2,12 +2,21 @@ import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import type { Action } from "./motion";
 
-type Props = { stance: Action; enemyHP: number; event: string };
+import type { Strike } from "./App";
+type Props = {
+  stance: Action;
+  own: Action;
+  enemyHP: number;
+  strike?: Strike;
+  incoming?: Strike;
+};
+const side = (stance: Action) =>
+  stance.endsWith("_left") ? -1 : stance.endsWith("_right") ? 1 : 0;
 
-export function Arena({ stance, enemyHP, event }: Props) {
+export function Arena(props: Props) {
   const host = useRef<HTMLDivElement>(null);
-  const state = useRef({ stance, enemyHP, event });
-  state.current = { stance, enemyHP, event };
+  const state = useRef(props);
+  state.current = props;
 
   useEffect(() => {
     const element = host.current;
@@ -45,7 +54,7 @@ export function Arena({ stance, enemyHP, event }: Props) {
     scene.add(floor);
     const ring = new THREE.Mesh(
       new THREE.PlaneGeometry(7, 7),
-      material(0x455c70),
+      material(0x273448),
     );
     ring.rotation.x = -Math.PI / 2;
     ring.position.y = 0.01;
@@ -83,11 +92,52 @@ export function Arena({ stance, enemyHP, event }: Props) {
         scene.add(post);
       }
     }
+    // Ringside spectators and scattered phone lights in stepped seating.
+    const crowd = new THREE.InstancedMesh(
+      new THREE.SphereGeometry(1, 6, 4),
+      new THREE.MeshBasicMaterial(),
+      1800,
+    );
+    const seat = new THREE.Object3D();
+    for (let i = 0; i < 1800; i++) {
+      const row = Math.floor(i / 120),
+        angle = ((i % 120) + (row % 2) * 0.5) * 0.028 - 1.68;
+      const radius = 6 + row * 0.4;
+      seat.position.set(
+        Math.sin(angle) * radius,
+        0.18 + row * 0.178 + Math.sin(i * 47) * 0.06,
+        -Math.cos(angle) * radius,
+      );
+      seat.scale.set(0.153, 0.24, 0.16);
+      seat.updateMatrix();
+      crowd.setMatrixAt(i, seat.matrix);
+      crowd.setColorAt(
+        i,
+        new THREE.Color(
+          [0x171a26, 0x283246, 0x111523, 0x302034, 0x101426][i % 5],
+        ),
+      );
+    }
+    scene.add(crowd);
+    const phones = new THREE.InstancedMesh(
+      new THREE.SphereGeometry(0.024, 6, 4),
+      new THREE.MeshBasicMaterial({ color: 0xcceaff }),
+      240,
+    );
+    for (let i = 0; i < 240; i++) {
+      crowd.getMatrixAt(i * 7, seat.matrix);
+      const pos = new THREE.Vector3().setFromMatrixPosition(seat.matrix);
+      phones.setMatrixAt(
+        i,
+        new THREE.Matrix4().makeTranslation(pos.x, pos.y + 0.29, pos.z + 0.16),
+      );
+    }
+    scene.add(phones);
     const opponent = new THREE.Group();
     opponent.position.z = 0.35;
     const body = new THREE.Mesh(
       new THREE.CapsuleGeometry(0.38, 0.68, 8, 16),
-      material(0x254d73),
+      material(0x142747),
     );
     body.position.y = 1.3;
     opponent.add(body);
@@ -151,13 +201,33 @@ export function Arena({ stance, enemyHP, event }: Props) {
       brow.position.set(side * 0.09, 2.19, 0.225);
       brow.rotation.z = side * 0.16;
       opponent.add(brow);
-      const upperArm = new THREE.Mesh(
-        new THREE.CapsuleGeometry(0.12, 0.43, 6, 12),
+    }
+    const limbs = Array.from({ length: 4 }, (_, i) => {
+      const mesh = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.108, 0.116, 1, 14),
         material(0xc99572),
       );
-      upperArm.position.set(side * 0.42, 1.45, 0.12);
-      upperArm.rotation.z = side * 0.3;
-      opponent.add(upperArm);
+      opponent.add(mesh);
+      if (i % 2 === 0) {
+        const joint = new THREE.Mesh(
+          new THREE.SphereGeometry(0.114, 14, 10),
+          mesh.material,
+        );
+        mesh.add(joint);
+        joint.position.y = 0.5;
+      }
+      return mesh;
+    });
+    const axis = new THREE.Vector3(0, 1, 0),
+      vector = new THREE.Vector3(),
+      shoulder = new THREE.Vector3(),
+      elbow = new THREE.Vector3();
+    function bone(index: number, start: THREE.Vector3, end: THREE.Vector3) {
+      const mesh = limbs[index];
+      mesh.position.lerpVectors(start, end, 0.5);
+      vector.subVectors(end, start);
+      mesh.scale.y = vector.length();
+      mesh.quaternion.setFromUnitVectors(axis, vector.normalize());
     }
     const nose = new THREE.Mesh(
       new THREE.SphereGeometry(0.055, 12, 10),
@@ -165,7 +235,7 @@ export function Arena({ stance, enemyHP, event }: Props) {
     );
     nose.position.set(0, 2.02, 0.25);
     opponent.add(nose);
-    const gloveMaterial = material(0xff624f);
+    const gloveMaterial = material(0x1684b6);
     const gloves = [-1, 1].map((side) => {
       const glove = new THREE.Mesh(
         new THREE.SphereGeometry(0.205, 18, 14),
@@ -191,18 +261,90 @@ export function Arena({ stance, enemyHP, event }: Props) {
     const ownGloves = [-1, 1].map((side) => {
       const glove = new THREE.Mesh(
         new THREE.SphereGeometry(0.32, 18, 14),
-        material(0x75d6d4),
+        material(0xc01b16),
       );
       glove.position.set(side * 0.82, 0.55, 2.25);
       scene.add(glove);
       return glove;
     });
 
+    // Seams, wrist cuffs and thumbs follow the gloves throughout the arc.
+    for (const [index, glove] of [...ownGloves, ...gloves].entries()) {
+      const radius = index < 2 ? 0.32 : 0.205;
+      const thumb = new THREE.Mesh(
+        new THREE.SphereGeometry(radius * 0.5, 16, 12),
+        glove.material,
+      );
+      thumb.position.set(
+        (index % 2 ? -0.69 : 0.69) * radius,
+        -radius * 0.35,
+        0,
+      );
+      const cuff = new THREE.Mesh(
+        new THREE.CylinderGeometry(
+          radius * 0.74,
+          radius * 0.67,
+          radius * 0.72,
+          18,
+        ),
+        material(0x18171c),
+      );
+      cuff.position.y = -radius;
+      const band = new THREE.Mesh(
+        new THREE.CylinderGeometry(
+          radius * 0.75,
+          radius * 0.75,
+          radius * 0.13,
+          18,
+        ),
+        material(0xf7edda),
+      );
+      band.position.y = -radius * 0.9;
+      glove.add(thumb, cuff, band);
+    }
+    const bulbs = new THREE.InstancedMesh(
+      new THREE.SphereGeometry(0.062, 8, 6),
+      new THREE.MeshBasicMaterial({ color: 0xfff6de }),
+      96,
+    );
+    for (let i = 0; i < 96; i++) {
+      const col = i % 16,
+        row = Math.floor(i / 16) % 3;
+      bulbs.setMatrixAt(
+        i,
+        new THREE.Matrix4().makeTranslation(
+          (i < 48 ? -1 : 1) * (1.45 + col * 0.21),
+          3.4 + 0.22 * row,
+          -2.8,
+        ),
+      );
+    }
+    scene.add(bulbs);
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let lastFrame = 0,
+      ownSeq = 0,
+      enemySeq = 0,
+      ownAt = -Infinity,
+      enemyAt = -Infinity,
+      fall = 0,
+      shift = 0;
+    const flash = new THREE.PointLight(0xffbb72, 0, 4);
+    flash.position.set(0, 2, 1.6);
+    scene.add(flash);
+    const sparks = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(0.013, 0.013, 0.12),
+      new THREE.MeshBasicMaterial({ color: 0xffdb8c }),
+      36,
+    );
+    sparks.frustumCulled = false;
+    scene.add(sparks);
+    const particle = new THREE.Object3D();
     let frame = 0;
     const resize = () => {
       const width = element.clientWidth;
       const height = element.clientHeight;
       camera.aspect = width / height;
+      camera.fov = camera.aspect < 0.85 ? 72 : 62;
       camera.updateProjectionMatrix();
       renderer.setSize(width, height);
     };
@@ -211,20 +353,116 @@ export function Arena({ stance, enemyHP, event }: Props) {
     resize();
     const animate = (time: number) => {
       const current = state.current;
-      opponent.position.x = Math.sin(time / 800) * 0.16;
-      opponent.position.y =
-        (current.stance === "duck" ? -0.38 : 0) + Math.sin(time / 420) * 0.025;
-      opponent.rotation.z =
-        current.stance === "weave_left"
-          ? 0.17
-          : current.stance === "weave_right"
-            ? -0.17
-            : 0;
-      opponent.scale.setScalar(current.enemyHP === 0 ? 0.7 : 1);
-      gloves[0].position.z = current.stance === "left_punch" ? 1.05 : 0.38;
-      gloves[1].position.z = current.stance === "right_punch" ? 1.05 : 0.38;
-      ownGloves[0].position.z = current.event === "left_punch" ? 1.4 : 2.25;
-      ownGloves[1].position.z = current.event === "right_punch" ? 1.4 : 2.25;
+      const dt = Math.min(0.08, (time - lastFrame) / 1000);
+      lastFrame = time;
+      const ease = 1 - Math.exp(-dt * 13);
+      if (current.strike && current.strike.seq !== ownSeq) {
+        ownSeq = current.strike.seq;
+        ownAt = time;
+      }
+      if (current.incoming && current.incoming.seq !== enemySeq) {
+        enemySeq = current.incoming.seq;
+        enemyAt = time;
+      }
+      const arc = (elapsed: number) =>
+        Math.sin(Math.PI * Math.min(1, elapsed / 320));
+      const attack = arc(time - ownAt);
+      const counter = arc(time - enemyAt);
+      const impact = (time - ownAt - 130) / 340;
+      const recoil =
+        current.strike?.hit && impact > 0 ? Math.max(0, 1 - impact) : 0;
+      const hurt = current.incoming?.hit ? arc(time - enemyAt) : 0;
+      const step = side(current.own);
+      shift +=
+        (step * (current.own.startsWith("step") ? 0.75 : 0.38) - shift) * ease;
+      camera.position.x = shift;
+      camera.position.y +=
+        ((current.own === "duck" ? 1.22 : 1.63) - camera.position.y) * ease;
+      camera.lookAt(
+        shift * 0.43,
+        1.42 - (current.own === "duck" ? 0.22 : 0),
+        0,
+      );
+      if (!reduced)
+        camera.rotateZ(-shift * 0.08 + Math.sin(time * 0.06) * hurt * 0.026);
+      const enemySide = side(current.stance);
+      fall = current.enemyHP === 0 ? Math.min(1, fall + dt * 1.55) : 0;
+      const tilt = fall * fall;
+      opponent.position.x +=
+        (-enemySide * 0.6 + Math.sin(time / 800) * 0.12 - opponent.position.x) *
+        ease;
+      opponent.position.y +=
+        ((current.stance === "duck" ? -0.38 : 0) +
+          Math.sin(time / 420) * 0.025 +
+          0.17 * tilt -
+          opponent.position.y) *
+        ease;
+      opponent.rotation.z = enemySide * 0.16 + tilt * 0.29;
+      opponent.rotation.x = -tilt * 1.52 - recoil * 0.14;
+      opponent.rotation.y =
+        recoil * (current.strike?.move.startsWith("left") ? -0.24 : 0.24);
+      shadow.position.x = opponent.position.x;
+      for (const [i, glove] of ownGloves.entries()) {
+        const sign = i === 0 ? -1 : 1;
+        const move = current.strike?.move || "";
+        const reach = move.startsWith(i ? "right" : "left") ? attack : 0;
+        const hook = move.endsWith("hook"),
+          upper = move.endsWith("upper");
+        const guard = current.own === "guard";
+        glove.scale.setScalar(Math.min(1, camera.aspect * 1.45));
+        const swing = Math.sin(reach * Math.PI);
+        const x =
+          (guard ? 0.46 : Math.min(0.82, camera.aspect * 0.78)) * (1 - reach) +
+          0.15 * reach +
+          (hook ? 0.55 : 0) * swing;
+        glove.position.set(
+          shift * (1 - 0.68 * reach) + sign * x,
+          camera.position.y -
+            (guard ? 0.29 : 0.75) * (1 - reach) +
+            0.36 * reach -
+            (upper ? 0.52 : 0) * swing,
+          2.4 - reach * 1.27,
+        );
+        glove.rotation.z = sign * (0.17 + (hook ? 1 : 0.2) * reach);
+        glove.rotation.x = -reach * (upper ? 0.35 : 1.25);
+        const reply = current.incoming?.move || "";
+        const a = reply.startsWith(i ? "left" : "right") ? counter : 0;
+        const bent = Math.sin(a * Math.PI);
+        gloves[i].position.set(
+          sign * (0.33 - 0.2 * a + (reply.endsWith("hook") ? 0.5 : 0) * bent),
+          (current.stance === "guard" ? 2 : 1.73) -
+            0.12 * a -
+            (reply.endsWith("upper") ? 0.4 : 0) * bent,
+          0.38 + a * 1.85,
+        );
+        shoulder.set(sign * 0.34, 1.62, 0.06);
+        elbow.set(
+          sign * (0.48 + bent * 0.19),
+          1.15 + a * 0.43,
+          0.19 + a * 0.82,
+        );
+        bone(i * 2, shoulder, elbow);
+        bone(i * 2 + 1, elbow, gloves[i].position);
+        limbs[i * 2].children[0].scale.y = 1 / limbs[i * 2].scale.y;
+      }
+      flash.intensity = reduced ? 0 : recoil * 4;
+      sparks.visible = !reduced && recoil > 0;
+      if (sparks.visible) {
+        for (let i = 0; i < 36; i++) {
+          const angle = i * 2.4,
+            r = impact * (0.65 + (i % 5) * 0.19);
+          particle.position.set(
+            opponent.position.x + Math.cos(angle) * r,
+            2 + Math.sin(angle) * r - impact * impact * 0.7,
+            0.84 + impact * (i % 4) * 0.43,
+          );
+          particle.lookAt(opponent.position.x, 2, 0.84);
+          particle.scale.setScalar(recoil * 1.7);
+          particle.updateMatrix();
+          sparks.setMatrixAt(i, particle.matrix);
+        }
+        sparks.instanceMatrix.needsUpdate = true;
+      }
       renderer.render(scene, camera);
       frame = requestAnimationFrame(animate);
     };
@@ -241,6 +479,10 @@ export function Arena({ stance, enemyHP, event }: Props) {
           materials.forEach((entry) => entry.dispose());
         }
       });
+      crowd.dispose();
+      phones.dispose();
+      sparks.dispose();
+      bulbs.dispose();
       renderer.dispose();
       element.removeChild(renderer.domElement);
     };

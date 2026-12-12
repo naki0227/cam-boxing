@@ -197,3 +197,24 @@ func TestCPUWebSocketStartsAfterReady(t *testing.T) {
 		}
 	}
 }
+
+func TestDirectionalDefense(t *testing.T) {
+	for _, tc := range []struct {
+		move, defense string
+		hit           bool
+	}{
+		{"left_punch", "step_right", false}, {"left_hook", "step_right", true}, {"right_hook", "duck", false}, {"right_upper", "duck", true}, {"left_upper", "guard", false}, {"right_upper", "step_left", false},
+	} {
+		r := newCPURoom()
+		r.players[0].conn = &websocket.Conn{}
+		r.setCPUReady(0, true)
+		now := time.Now()
+		if !r.apply(0, tc.defense, now) || !r.apply(1, tc.move, now) {
+			t.Fatal(tc)
+		}
+		s := r.snapshot(0, "")
+		if s.Strikes[1].Seq != 1 || s.Strikes[1].Move != tc.move || s.Strikes[1].Hit != tc.hit || (s.HP[0] == 90) != tc.hit {
+			t.Fatal(tc, s)
+		}
+	}
+}

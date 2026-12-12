@@ -11,8 +11,8 @@
 
 ## 進行中
 
-- [ ] Cloudflare Workers / Durable Objects への移行（実装・単体テスト追加、依存ロック生成と実行検証待ち）
-- [ ] 公開前にルーム作成のレート制限・トークン露出対策・WebSocket統合テストを確認する
+- [ ] Cloudflare Workers / Durable Objects への移行（実装・依存ロック・Workersローカル統合テスト成功、PRレビューと最終CI待ち）
+- [ ] 本番でルーム作成レート制限、トークンのログ露出防止とWebSocketを確認する
 - [ ] 無料プラン・独自ドメイン・CIを確認し、boxing.enludus.com にデプロイする
 
 ## 要確認

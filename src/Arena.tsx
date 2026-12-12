@@ -18,7 +18,13 @@ export function Arena({ stance, enemyHP, event }: Props) {
     const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 100);
     camera.position.set(0, 1.63, 4.1);
     camera.lookAt(0, 1.35, 0);
-    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true });
+    } catch {
+      element.textContent = "3D表示にはWebGL 2が必要です";
+      return;
+    }
     renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     element.appendChild(renderer.domElement);
     scene.add(new THREE.HemisphereLight(0xe3eaff, 0x182334, 2.4));

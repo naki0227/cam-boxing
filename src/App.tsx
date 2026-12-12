@@ -1,3 +1,4 @@
+import { Rush } from "./Rush";
 import { useEffect, useRef, useState } from "react";
 import type { NormalizedLandmark } from "@mediapipe/tasks-vision";
 import { Arena } from "./Arena";
@@ -20,6 +21,7 @@ type Game = {
   event: string;
 };
 export default function App() {
+  const punch = useRef<() => void>(() => {});
   const initialRoom = new URLSearchParams(location.search).get("room") ?? "";
   const [roomId, setRoomId] = useState(initialRoom);
   const [cameraStatus, setCameraStatus] = useState("停止中");
@@ -176,6 +178,7 @@ export default function App() {
             lastStance.current = result.stance;
           }
           if (result.punch) {
+            punch.current();
             send(result.punch);
             window.setTimeout(() => send(lastStance.current), 300);
           }
@@ -260,94 +263,110 @@ export default function App() {
           </div>
         </div>
         <div className="topbar-meta">
-          <span className="version">PROTOTYPE / 01</span>
+          <details className="install">
+            <summary>アプリで遊ぶ</summary>
+            <p>
+              iPhone は Safari の共有、Android は Chrome
+              のメニューから「ホーム画面に追加」を選択。X
+              内では外部ブラウザで開いてください。
+            </p>
+          </details>
           <span className="privacy">
             <i /> 映像は端末内だけ
           </span>
         </div>
       </header>
-      <div className="intro">
-        <div>
-          <span className="eyebrow">STEP INTO THE RING</span>
-          <h1>
-            カメラの前が、
-            <br />
-            <em>リングになる。</em>
-          </h1>
+      {!roomId && <Rush punch={punch} calibrated={calibrated} />}
+      <div id="match">
+        <div className="intro">
+          <div>
+            <span className="eyebrow">STEP INTO THE RING</span>
+            <h1>
+              カメラの前が、
+              <br />
+              <em>リングになる。</em>
+            </h1>
+          </div>
+          <p>
+            拳を伸ばして打つ。構えて守る。身体の動きで、友達と向き合うボクシング。
+          </p>
         </div>
-        <p>
-          拳を伸ばして打つ。構えて守る。身体の動きで、友達と向き合うボクシング。
-        </p>
-      </div>
-      <section className="game-panel">
-        <div className="arena-topline">
-          <span>
-            <i /> {game?.ready ? "LIVE ARENA" : "ARENA PREVIEW"}
-          </span>
-          <span>FIRST PERSON VIEW</span>
-        </div>
-        <div className="scoreboard">
-          <div className="score-box">
-            <div className="score-label">
-              <span>01 / YOU</span>
-              <strong>
-                {ownHP}
-                <small>HP</small>
-              </strong>
+        <section className="game-panel">
+          <div className="arena-topline">
+            <span>
+              <i /> {game?.ready ? "LIVE ARENA" : "ARENA PREVIEW"}
+            </span>
+            <span>FIRST PERSON VIEW</span>
+          </div>
+          <div className="scoreboard">
+            <div className="score-box">
+              <div className="score-label">
+                <span>01 / YOU</span>
+                <strong>
+                  {ownHP}
+                  <small>HP</small>
+                </strong>
+              </div>
+              <div className="meter">
+                <i style={{ width: `${ownHP}%` }} />
+              </div>
             </div>
-            <div className="meter">
-              <i style={{ width: `${ownHP}%` }} />
+            <b>VS</b>
+            <div className="score-box">
+              <div className="score-label">
+                <span>02 / {mode === "cpu" ? "CPU" : "OPPONENT"}</span>
+                <strong>
+                  {enemyHP}
+                  <small>HP</small>
+                </strong>
+              </div>
+              <div className="meter enemy">
+                <i style={{ width: `${enemyHP}%` }} />
+              </div>
             </div>
           </div>
-          <b>VS</b>
-          <div className="score-box">
-            <div className="score-label">
-              <span>02 / {mode === "cpu" ? "CPU" : "OPPONENT"}</span>
-              <strong>
-                {enemyHP}
-                <small>HP</small>
-              </strong>
-            </div>
-            <div className="meter enemy">
-              <i style={{ width: `${enemyHP}%` }} />
-            </div>
+          <Arena
+            stance={game?.stances[1 - (game?.you ?? 0)] ?? "neutral"}
+            enemyHP={enemyHP}
+            event={game?.event ?? ""}
+          />
+          <div className="target-reticle" aria-hidden="true">
+            <span />
           </div>
-        </div>
-        <Arena
-          stance={game?.stances[1 - (game?.you ?? 0)] ?? "neutral"}
-          enemyHP={enemyHP}
-          event={game?.event ?? ""}
+          <div className="arena-caption">
+            <span className="caption-dash" />
+            {matchMessage}
+            <span className="caption-dash" />
+          </div>
+        </section>
+        <div id="setup" />
+        {calibrated && !roomId && (
+          <a className="back" href="#rush">
+            ↑ 15秒ラッシュへ戻る
+          </a>
+        )}
+        <Controls
+          video={video}
+          canvas={canvas}
+          cameraStatus={cameraStatus}
+          networkStatus={networkStatus}
+          calibrated={calibrated}
+          motion={motion}
+          canJoin={Boolean(roomId && !game)}
+          inviteURL={inviteURL}
+          onStartCamera={() => void startCamera()}
+          onStopCamera={stopCameraNow}
+          onCalibrate={calibrate}
+          onEnterRoom={(choice) => void enterRoom(choice)}
         />
-        <div className="target-reticle" aria-hidden="true">
-          <span />
-        </div>
-        <div className="arena-caption">
-          <span className="caption-dash" />
-          {matchMessage}
-          <span className="caption-dash" />
-        </div>
-      </section>
-      <Controls
-        video={video}
-        canvas={canvas}
-        cameraStatus={cameraStatus}
-        networkStatus={networkStatus}
-        calibrated={calibrated}
-        motion={motion}
-        canJoin={Boolean(roomId && !game)}
-        inviteURL={inviteURL}
-        onStartCamera={() => void startCamera()}
-        onStopCamera={stopCameraNow}
-        onCalibrate={calibrate}
-        onEnterRoom={(choice) => void enterRoom(choice)}
-      />
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      )}
+        {error && (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        )}
+      </div>
       <footer>
-        <span>CAM BOXING — PROTOTYPE 01</span>
+        <span>CAM BOXING · 15 SEC RUSH</span>
         <span>
           周囲に十分なスペースを確保して遊んでください。認識と当たり判定は調整中です。
         </span>

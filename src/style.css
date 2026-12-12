@@ -696,3 +696,136 @@ footer span:first-child {
     gap: 5px;
   }
 }
+.install {
+  position: relative;
+  font-size: 12px;
+  color: #ffcf88;
+  cursor: pointer;
+}
+.install p {
+  position: absolute;
+  right: 0;
+  width: 220px;
+  background: #192a39;
+  padding: 16px;
+  z-index: 10;
+  line-height: 1.8;
+}
+.rush {
+  position: relative;
+  isolation: isolate;
+  margin: 24px 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  gap: 24px;
+  padding: clamp(24px, 5vw, 70px);
+  border: 1px solid #72909666;
+  border-radius: 24px;
+  overflow: hidden;
+  background: linear-gradient(
+    110deg,
+    #142737 48%,
+    #244459 48%,
+    #152c40 74%,
+    #101c2c 74%
+  );
+}
+.rush h2 {
+  font-size: clamp(24px, 4vw, 56px);
+  letter-spacing: -0.05em;
+  margin: 12px 0;
+  font-variant-numeric: tabular-nums;
+}
+.rush p,
+.links {
+  color: #cbdbdf;
+  font-size: 14px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.actions,
+.links {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 22px;
+}
+.rush a,
+.back {
+  color: #ffcf88;
+}
+.rush .share,
+.switch {
+  background: #101924;
+  border: 1px solid #809ba9;
+  border-radius: 8px;
+  padding: 12px;
+  color: white;
+  text-decoration: none;
+  font-weight: 800;
+  font-size: 13px;
+}
+.pad,
+.pad:disabled {
+  flex: none;
+  width: clamp(180px, 22vw, 290px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 28%, #ff8664, #c83835 70%);
+  box-shadow:
+    0 0 0 8px #121e2b,
+    0 0 0 10px #fcce89,
+    0 0 0 24px #ffffff0a,
+    0 18px 32px #0009;
+  border: 4px solid #ffac83;
+  color: white;
+  opacity: 1;
+  flex-direction: column;
+  gap: 0;
+  touch-action: manipulation;
+  user-select: none;
+  letter-spacing: 0.18em;
+}
+.pad strong {
+  font: italic 900 clamp(64px, 8vw, 110px)/1 system-ui;
+  letter-spacing: -0.06em;
+  animation: pop 0.12s;
+}
+@keyframes pop {
+  from {
+    transform: scale(1.18);
+  }
+}
+.clock {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 6px;
+  background: #ffcc83;
+}
+@media (max-width: 760px) {
+  .rush {
+    flex-direction: column;
+    text-align: center;
+    padding: 28px 15px 38px;
+    gap: 36px;
+  }
+  .actions,
+  .links {
+    justify-content: center;
+  }
+  .topbar-meta {
+    flex-direction: column;
+    gap: 4px;
+  }
+  .topbar {
+    gap: 4px;
+  }
+  .rush p {
+    font-size: 12px;
+  }
+  .actions:empty {
+    display: none;
+  }
+}

@@ -202,6 +202,35 @@ export function Arena(props: Props) {
     }
     let { player, rival } = state.current;
     let fighter = boxer(scene, rival);
+    // The procedural boxer stays playable during loading and on offline/error paths.
+    let request = 0;
+    async function loadFighter(id: Fighter) {
+      const version = ++request;
+      try {
+        const { loadBoxer, disposeBoxer } = await import("./Rig");
+        if (version !== request) return;
+        const next = await loadBoxer(id);
+        if (version !== request) {
+          disposeBoxer(next.root);
+          return;
+        }
+        next.root.position.copy(fighter.root.position);
+        removeFighter();
+        fighter = next;
+        scene.add(fighter.root);
+        release = () => disposeBoxer(next.root);
+      } catch (error) {
+        if (version === request) console.warn("Using local boxer", id, error);
+      }
+    }
+    let release: (() => void) | undefined;
+    function removeFighter() {
+      scene.remove(fighter.root);
+      if (release) release();
+      else disposeMeshes(fighter.root);
+      release = undefined;
+    }
+    void loadFighter(rival);
     const shadow = new THREE.Mesh(
       new THREE.CircleGeometry(1.2, 32),
       new THREE.MeshBasicMaterial({
@@ -300,10 +329,10 @@ export function Arena(props: Props) {
       const current = state.current;
       // Retain the WebGL context, crowd and lighting when browsing the roster.
       if (current.rival !== rival) {
-        scene.remove(fighter.root);
-        disposeMeshes(fighter.root);
+        removeFighter();
         rival = current.rival;
         fighter = boxer(scene, rival);
+        void loadFighter(rival);
       }
       if (current.player !== player) {
         scene.remove(...ownGloves);
@@ -400,7 +429,7 @@ export function Arena(props: Props) {
         ((current.own === "duck" ? 1.22 : 1.63) - camera.position.y) * ease;
       camera.lookAt(
         shift * 0.43,
-        current.preview ? 1.17 : 1.605 - (current.own === "duck" ? 0.22 : 0),
+        current.preview ? 1.1 : 1.605 - (current.own === "duck" ? 0.22 : 0),
         0,
       );
       if (!reduced)
@@ -431,7 +460,9 @@ export function Arena(props: Props) {
       opponent.rotation.z = enemySide * 0.16 + tilt * 0.29;
       opponent.rotation.x = -tilt * 1.52 - recoil * 0.14;
       opponent.rotation.y =
-        recoil * (current.strike?.move.startsWith("left") ? -0.24 : 0.24);
+        current.preview && !reduced
+          ? Math.sin(time * 0.0009) * 0.24
+          : recoil * (current.strike?.move.startsWith("left") ? -0.24 : 0.24);
       shadow.position.x = opponent.position.x;
       for (const [i, glove] of ownGloves.entries()) {
         const sign = i === 0 ? -1 : 1;
@@ -553,6 +584,8 @@ export function Arena(props: Props) {
     return () => {
       cancelAnimationFrame(frame);
       observer.disconnect();
+      request++;
+      removeFighter();
       disposeMeshes(scene);
       crowd.dispose();
       phones.dispose();

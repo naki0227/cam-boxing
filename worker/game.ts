@@ -1,6 +1,11 @@
 export type Mode = "pvp" | "cpu";
 export type Slot = 0 | 1;
-type Player = { token: string; hp: number; stance: string; lastPunch: number | null };
+type Player = {
+  token: string;
+  hp: number;
+  stance: string;
+  lastPunch: number | null;
+};
 
 export type Room = {
   id: string;
@@ -135,9 +140,7 @@ export function snapshot(
     you,
     hp: room.players.map((p) => p?.hp ?? 0),
     stances: room.players.map((p) => p?.stance ?? ""),
-    ready:
-      connected[0] &&
-      (room.mode === "cpu" ? room.ready : connected[1]),
+    ready: connected[0] && (room.mode === "cpu" ? room.ready : connected[1]),
     ended: room.ended,
     winner: room.ended ? (room.players[0].hp > 0 ? 0 : 1) : -1,
     event,

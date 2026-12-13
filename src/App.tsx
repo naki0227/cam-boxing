@@ -139,7 +139,10 @@ export default function App() {
     }
   }
 
+  const waitingForRing = useRef(false);
+  const [drawn, setDrawn] = useState("");
   function sendReady(ready: boolean) {
+    if (ready && waitingForRing.current) return;
     if (
       modeRef.current === "cpu" &&
       socket.current?.readyState === WebSocket.OPEN
@@ -158,6 +161,8 @@ export default function App() {
     const ws = new WebSocket(
       `${scheme}//${location.host}/api/rooms/${credentials.roomId}/ws?token=${encodeURIComponent(credentials.token)}`,
     );
+    waitingForRing.current = modeRef.current === "cpu";
+    setDrawn("");
     socket.current = ws;
     setRoomId(credentials.roomId);
     setNetworkStatus("接続中");
@@ -185,7 +190,9 @@ export default function App() {
       }
     };
     ws.onerror = () =>
-      setError("接続できません。Goサーバーを起動して再試行してください。");
+      setError(
+        "対戦に接続できません。通信状態を確認してもう一度お試しください。",
+      );
     ws.onclose = () => {
       if (socket.current === ws) setNetworkStatus("切断");
     };
@@ -382,7 +389,9 @@ export default function App() {
           ? "一時停止中"
           : !game?.ready
             ? game
-              ? "対戦相手を待っています"
+              ? mode === "cpu"
+                ? "選手が入場中です"
+                : "対戦相手を待っています"
               : "ルームに参加しよう"
             : moves[motion.stance]
       : game?.ended
@@ -438,6 +447,19 @@ export default function App() {
         : "判定";
   const player = game?.fighters?.[game.you] || roster.selected;
   const rival = game ? game.fighters?.[1 - game.you] || "ren" : roster.preview;
+  const ringKey = roomId + "/" + rival;
+  useEffect(() => {
+    if (!game || !waitingForRing.current || drawn !== ringKey) return;
+    waitingForRing.current = false;
+    if (
+      !paused &&
+      !document.hidden &&
+      (manualRef.current || calibratedRef.current)
+    ) {
+      sendReady(true);
+      send(lastStance.current);
+    }
+  }, [game, drawn, ringKey, paused]);
   const ownStrike = game?.strikes?.[game.you];
   const enemyStrike = game?.strikes?.[1 - game.you];
   const previousAttacks = useRef([0, 0]);
@@ -629,6 +651,7 @@ export default function App() {
                     preview={!game}
                     player={player}
                     rival={rival}
+                    onDraw={() => setDrawn(ringKey)}
                     key={roomId}
                     own={motion.stance}
                     strike={ownStrike}

@@ -13,6 +13,7 @@ type Props = {
   preview: boolean;
   player: Fighter;
   rival: Fighter;
+  onDraw: () => void;
   live: boolean;
   ended: boolean;
   onClip: (frames: Clip) => void;
@@ -38,7 +39,11 @@ function disposeMeshes(root: THREE.Object3D) {
 }
 export function Arena(props: Props) {
   const host = useRef<HTMLDivElement>(null);
+  const unavailable = useRef(false);
   const state = useRef(props);
+  useEffect(() => {
+    if (unavailable.current) state.current.onDraw();
+  }, [props.rival]);
   state.current = props;
 
   useEffect(() => {
@@ -54,7 +59,9 @@ export function Arena(props: Props) {
     try {
       renderer = new THREE.WebGLRenderer({ antialias: true });
     } catch {
+      unavailable.current = true;
       element.textContent = "3D表示にはWebGL 2が必要です";
+      state.current.onDraw();
       return;
     }
     renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -203,10 +210,26 @@ export function Arena(props: Props) {
     }
     let { player, rival, gold } = state.current;
     let fighter = boxer(scene, rival);
-    // The procedural boxer stays playable during loading and on offline/error paths.
+    // Keep a portrait up until the first rendered frame. Bound the wait on slow networks.
+    const intro = document.createElement("div");
+    intro.className = "ringIntro";
+    element.appendChild(intro);
+    let reveal = false;
+    let timeout = 0;
     let request = 0;
     async function loadFighter(id: Fighter) {
       const version = ++request;
+      clearTimeout(timeout);
+      reveal = false;
+      intro.hidden = false;
+      intro.style.backgroundImage =
+        'linear-gradient(0deg,#080910 1%,transparent 65%),url("/fighters/' +
+        id +
+        '.webp")';
+      intro.textContent = id.toUpperCase() + "  /  入場中";
+      timeout = window.setTimeout(() => {
+        if (version === request) reveal = true;
+      }, 5000);
       try {
         const { loadBoxer, disposeBoxer } = await import("./Rig");
         if (version !== request) return;
@@ -222,6 +245,11 @@ export function Arena(props: Props) {
         release = () => disposeBoxer(next.root);
       } catch (error) {
         if (version === request) console.warn("Using local boxer", id, error);
+      } finally {
+        if (version === request) {
+          clearTimeout(timeout);
+          reveal = true;
+        }
       }
     }
     let release: (() => void) | undefined;
@@ -334,6 +362,10 @@ export function Arena(props: Props) {
         rival = current.rival;
         fighter = boxer(scene, rival);
         void loadFighter(rival);
+      }
+      if (!intro.hidden && !reveal) {
+        frame = requestAnimationFrame(animate);
+        return;
       }
       if (current.player !== player || current.gold !== gold) {
         gold = current.gold;
@@ -519,6 +551,11 @@ export function Arena(props: Props) {
         sparks.instanceMatrix.needsUpdate = true;
       }
       renderer.render(scene, camera);
+      if (reveal) {
+        reveal = false;
+        intro.hidden = true;
+        current.onDraw();
+      }
       if (!reduced)
         fx.draw(
           time,
@@ -587,6 +624,8 @@ export function Arena(props: Props) {
       cancelAnimationFrame(frame);
       observer.disconnect();
       request++;
+      clearTimeout(timeout);
+      intro.remove();
       removeFighter();
       disposeMeshes(scene);
       crowd.dispose();

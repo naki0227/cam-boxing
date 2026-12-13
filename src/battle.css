@@ -687,3 +687,17 @@
     transform: translateX(-50%);
   }
 }
+
+.ringIntro {
+  position: absolute;
+  inset: 0;
+  background: #100e13 center 32% / cover no-repeat;
+  pointer-events: none;
+  text-align: center;
+  padding-top: min(30vh, 260px);
+  font:
+    italic 24px Anton,
+    sans-serif;
+  color: #fff3de;
+  text-shadow: 1px 2px 8px #000;
+}

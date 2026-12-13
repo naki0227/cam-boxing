@@ -45,6 +45,8 @@ function Icon({ camera = false }: { camera?: boolean }) {
   );
 }
 export function Rush({
+  gold,
+  shop,
   mixer,
   punch,
   progress,
@@ -53,6 +55,8 @@ export function Rush({
   calibrated,
   stop,
 }: {
+  gold: boolean;
+  shop: React.ReactNode;
   mixer: ReturnType<typeof useSound>;
   punch: RefObject<(move: Action) => void>;
   progress: number;
@@ -292,7 +296,7 @@ export function Rush({
             <a href="/?arena=1">
               <b>VS</b> 対戦する（カメラ不要） <span>→</span>
             </a>
-            {supportLink}
+            {shop ?? supportLink}
           </nav>
         </>
       )}
@@ -401,7 +405,7 @@ export function Rush({
             className="download"
             onClick={async () => {
               try {
-                await saveResult(count, mode);
+                await saveResult(count, mode, gold);
                 setCopy("保存した画像をXの投稿画面で添付できます");
               } catch {
                 setCopy(
@@ -422,7 +426,7 @@ export function Rush({
           <button className="exit" onClick={back}>
             ← モード選択へ
           </button>
-          {supportLink}
+          {shop ?? supportLink}
         </div>
       )}
     </section>

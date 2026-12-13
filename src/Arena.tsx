@@ -9,6 +9,7 @@ import type { Action } from "./motion";
 import type { Strike } from "./App";
 import type { Clip } from "./Showtime";
 type Props = {
+  gold: boolean;
   preview: boolean;
   player: Fighter;
   rival: Fighter;
@@ -200,7 +201,7 @@ export function Arena(props: Props) {
       pad.position.set(sign * 3.35, 1.05, -3.3);
       scene.add(pad);
     }
-    let { player, rival } = state.current;
+    let { player, rival, gold } = state.current;
     let fighter = boxer(scene, rival);
     // The procedural boxer stays playable during loading and on offline/error paths.
     let request = 0;
@@ -245,8 +246,8 @@ export function Arena(props: Props) {
     shadow.position.set(0, 0.03, 0.35);
     scene.add(shadow);
     const glovesFor = (player: Fighter) => [
-      makeGlove(scene, -1, true, player),
-      makeGlove(scene, 1, true, player),
+      makeGlove(scene, -1, true, player, gold),
+      makeGlove(scene, 1, true, player, gold),
     ];
     let ownGloves = glovesFor(player);
     const bulbs = new THREE.InstancedMesh(
@@ -334,7 +335,8 @@ export function Arena(props: Props) {
         fighter = boxer(scene, rival);
         void loadFighter(rival);
       }
-      if (current.player !== player) {
+      if (current.player !== player || current.gold !== gold) {
+        gold = current.gold;
         scene.remove(...ownGloves);
         ownGloves.forEach(disposeMeshes);
         player = current.player;

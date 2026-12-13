@@ -17,6 +17,27 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - run: npx cf deploy --prebuilt --dry-run
+      - name: Worker API and WebSocket integration
+        run: |
+          npm run dev -- --port 8788 > /tmp/cam-boxing-worker.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8788/api/health >/dev/null; then
+              npm run test:worker
+              exit $?
+            fi
+            sleep 1
+          done
+          cat /tmp/cam-boxing-worker.log
+          exit 1
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.ENABLE_CLOUDFLARE_DEPLOY == 'true'
+        with:
+          name: cloudflare-build
+          path: .cloudflare/output/v1/
+          include-hidden-files: true
   server:
     runs-on: ubuntu-latest
     defaults:
@@ -33,3 +54,25 @@ jobs:
       - run: go test ./...
       - run: go test -race ./...
       - run: go build ./...
+  deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.ENABLE_CLOUDFLARE_DEPLOY == 'true'
+    needs: [web, server]
+    runs-on: ubuntu-latest
+    concurrency:
+      group: cam-boxing-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: cloudflare-build
+          path: .cloudflare/output/v1/
+      - run: npx cf deploy --prebuilt
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

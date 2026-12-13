@@ -67,6 +67,7 @@ export function glove(
   sign: number,
   own: boolean,
   id: Fighter,
+  gold = false,
 ) {
   const f = fighters[id];
   const root = new T.Group(),
@@ -75,12 +76,12 @@ export function glove(
   root.add(shell);
   const size = own ? 0.292 : 0.18;
   shell.scale.set(sign * size, size, size);
-  const hide = paint(f.color, 0.31, 0.09);
-  const dark = paint(f.color, 0.45);
+  const hide = gold ? paint(0xffb119, 0.28, 0.28) : paint(f.color, 0.31, 0.09);
+  const dark = paint(gold ? 0x241811 : f.color, 0.45);
   dark.color.multiplyScalar(0.16);
   const cuff = paint(0x111521, 0.4);
-  const piping = paint(f.trim, 0.34, 0.18);
-  const ivory = paint(0xfff9ed, 0.4);
+  const piping = paint(gold ? 0xffdb74 : f.trim, 0.34, 0.18);
+  const ivory = paint(gold ? 0x191209 : 0xfff9ed, 0.4);
   piece(
     shell,
     loft(
@@ -136,6 +137,30 @@ export function glove(
       [side * 0.81, 0.15, 0.589],
       [side * 0.81, 0.65, 0.53],
       [side * 0.63, 0.98, 0.36],
+    ]);
+  }
+  if (gold) {
+    for (const y of [-0.74, -0.64])
+      piece(
+        shell,
+        loft(
+          [
+            [y, 0.74, 0.625],
+            [y + 0.045, 0.77, 0.646],
+          ],
+          0.68,
+        ),
+        dark,
+      );
+    line(shell, dark, 0.025, [
+      [-0.49, 0.42, 0.701],
+      [0, 0.68, 0.795],
+      [0.49, 0.42, 0.701],
+    ]);
+    line(shell, dark, 0.025, [
+      [-0.46, -0.29, 0.665],
+      [0, -0.49, 0.735],
+      [0.46, -0.29, 0.665],
     ]);
   }
   // Embossed three-slash club insignia on the back of the hand.

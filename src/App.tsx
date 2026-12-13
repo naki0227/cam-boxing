@@ -1,3 +1,4 @@
+import { useGold } from "./Gold";
 import { Scoreboard } from "./Scoreboard";
 import { Roster, useRoster } from "./Roster";
 import { fighters, type Fighter } from "./fighters";
@@ -57,6 +58,7 @@ type Game = {
 };
 export default function App() {
   const roster = useRoster();
+  const gold = useGold();
   const [manual, setManual] = useState(true);
   const [pending, setPending] = useState(false);
   const [copied, setCopied] = useState("");
@@ -543,6 +545,8 @@ export default function App() {
       </header>
       {!arena && (
         <Rush
+          gold={gold.active}
+          shop={gold.button}
           mixer={mixer}
           progress={progress}
           setWait={setRushWait}
@@ -619,6 +623,7 @@ export default function App() {
                 )}
                 <Suspense fallback={<p>リングを準備中…</p>}>
                   <Arena
+                    gold={gold.active}
                     stance={game?.stances[1 - (game?.you ?? 0)] ?? "neutral"}
                     enemyHP={enemyHP}
                     preview={!game}
@@ -784,6 +789,7 @@ export default function App() {
               />
             )}
             <div className="corner">
+              {(!game || game.ended) && gold.button}
               {!manual && !roomId && !active && (
                 <button
                   onClick={() => {
@@ -888,12 +894,19 @@ export default function App() {
       </div>
       {arena && (
         <footer>
-          <span>CAM BOXING · 15 SEC RUSH</span>
+          <a
+            href="https://enludus.com/products/cam-boxing"
+            target="_blank"
+            rel="noreferrer"
+          >
+            利用規約・プライバシー・特商法表記
+          </a>
           <span>
             周囲に十分なスペースを確保して遊んでください。認識と当たり判定は調整中です。
           </span>
         </footer>
       )}
+      {gold.panel}
     </main>
   );
 }

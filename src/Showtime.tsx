@@ -77,13 +77,20 @@ export function Command({ strike }: { strike?: Strike }) {
   }, [strike?.seq, strike?.jabs, strike?.special]);
   return (
     <div className="command" aria-label="必殺技の入力">
-      {["ジャブ", "ジャブ", step === 3 ? "発動" : "3発目"].map((label, i) => (
-        <span key={i} className={step > i ? "lit" : ""}>
-          {label}
-        </span>
-      ))}
+      {["ジャブ", "ジャブ", step === 3 ? "発動" : "右パンチ"].map(
+        (label, i) => (
+          <span key={i} className={step > i ? "lit" : ""}>
+            {label}
+          </span>
+        ),
+      )}
+      {step === 2 && <i key={strike?.seq} aria-hidden="true" />}
       <strong>
-        {step === 3 && strike ? finisher(strike.move) : "直線・横・上"}
+        {step === 3 && strike
+          ? finisher(strike.move)
+          : step === 2
+            ? "今だ！"
+            : "必殺技"}
       </strong>
     </div>
   );

@@ -251,69 +251,6 @@ h1 em {
   gap: 19px;
   pointer-events: none;
 }
-.score-box {
-  min-width: 0;
-  border: 1px solid #d9e6e455;
-  background: #101e2ec9;
-  padding: 10px 13px 12px;
-  clip-path: polygon(0 0, 100% 0, 100% 79%, 97% 100%, 0 100%);
-}
-.score-box:last-child {
-  clip-path: polygon(0 0, 100% 0, 100% 100%, 3% 100%, 0 79%);
-}
-.score-label {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  margin-bottom: 6px;
-}
-.score-label span {
-  color: #d1e1e0;
-  font-size: 10px;
-  font-weight: 850;
-  letter-spacing: 0.16em;
-}
-.score-label strong {
-  font-size: 23px;
-  line-height: 1;
-  font-weight: 900;
-  font-variant-numeric: tabular-nums;
-}
-.score-label small {
-  color: #8da5a7;
-  font-size: 9px;
-  margin-left: 4px;
-}
-.scoreboard b {
-  width: 62px;
-  height: 62px;
-  display: grid;
-  place-items: center;
-  border: 2px solid #f8cf88;
-  border-radius: 50%;
-  background: #ef6d55;
-  color: #fff8e9;
-  font-size: 20px;
-  font-style: italic;
-  transform: rotate(-12deg);
-  box-shadow: 0 4px 0 #8c423c;
-}
-.meter {
-  height: 10px;
-  overflow: hidden;
-  background: #3c4b59;
-  border-radius: 2px;
-}
-.meter i {
-  display: block;
-  height: 100%;
-  background: linear-gradient(90deg, #53bfc1, #98e4c5);
-  transition: width 0.3s;
-}
-.meter.enemy i {
-  margin-left: auto;
-  background: linear-gradient(90deg, #ffad77, #ff6b55);
-}
 .target-reticle {
   position: absolute;
   z-index: 2;
@@ -650,32 +587,6 @@ footer span:first-child {
     right: 18px;
     grid-template-columns: minmax(0, 1fr) 36px minmax(0, 1fr);
     gap: 5px;
-  }
-  .scoreboard b {
-    width: 36px;
-    height: 36px;
-    font-size: 12px;
-    border-width: 1px;
-  }
-  .score-box {
-    padding: 7px;
-  }
-  .score-label {
-    display: block;
-  }
-  .score-label span {
-    font-size: 8px;
-  }
-  .score-label strong {
-    display: block;
-    font-size: 18px;
-    margin-top: 5px;
-  }
-  .score-label small {
-    font-size: 8px;
-  }
-  .meter {
-    height: 7px;
   }
   .arena-caption {
     bottom: 20px;
@@ -1290,24 +1201,6 @@ a {
     box-shadow: none;
   }
 }
-.scoreboard .roundTime {
-  transform: none;
-  background: #100e0e;
-  border-color: #ff492f;
-  box-shadow: none;
-  font: 24px Anton;
-}
-.energy {
-  height: 4px;
-  margin-top: 5px;
-  background: #353130;
-}
-.energy i {
-  display: block;
-  height: 100%;
-  background: #ffce57;
-  transition: width 0.15s;
-}
 .command {
   position: absolute;
   bottom: 62px;
@@ -1423,9 +1316,7 @@ a {
   }
 }
 .method,
-.entry,
-.strikes,
-.defend {
+.entry {
   display: flex;
   gap: 8px;
 }
@@ -1435,15 +1326,13 @@ a {
   margin: auto;
 }
 .method button,
-.entry button,
-.fightPad button {
+.entry button {
   flex: 1;
   min-width: 0;
   padding: 8px 4px;
   min-height: 45px;
 }
-#match .method button[aria-pressed="false"],
-#match .defend button {
+#match .method button[aria-pressed="false"] {
   background: #15171d;
   border-color: #43444a;
 }
@@ -1480,49 +1369,6 @@ a {
 .interactive {
   cursor: crosshair;
 }
-.fightPad {
-  margin: 12px auto 0;
-  max-width: 800px;
-  text-align: center;
-}
-.fightPad button {
-  border-radius: 5px;
-  gap: 9px;
-  font-size: 15px;
-  font-weight: 900;
-}
-.fightPad button:hover:enabled {
-  transform: none;
-}
-#match .strikes button {
-  background: linear-gradient(115deg, #af111c, #f33522);
-  min-height: 55px;
-}
-#match .strikes button:last-child {
-  background: linear-gradient(115deg, #164ea8, #2779cf);
-  border-color: #71acff;
-}
-#match .defend button[aria-pressed="true"] {
-  background: #ffe0a0;
-  color: #111;
-}
-.fightPad kbd {
-  border: 1px solid #ffffff84;
-  padding: 3px 6px;
-  border-radius: 3px;
-  font-size: 12px;
-}
-.fightPad p {
-  font-size: 12px;
-  color: #c6c7cc;
-  margin: 9px auto;
-}
-.defend {
-  margin-top: 8px;
-}
-.defend button {
-  font-size: 13px;
-}
 @media (max-width: 560px) {
   .ringside.shell {
     padding-top: 0;
@@ -1536,22 +1382,6 @@ a {
   .ringside .game-panel:not(.interactive) {
     height: clamp(320px, 50svh, 500px);
     min-height: 0;
-  }
-}
-@media (max-height: 540px) and (orientation: landscape) {
-  .ringside:has(.interactive) .mast {
-    display: none;
-  }
-  .ringside .interactive {
-    height: calc(100svh - 120px);
-    min-height: 235px;
-  }
-  .fightPad .strikes button,
-  .fightPad .defend button {
-    min-height: 36px !important;
-  }
-  .fightPad {
-    margin-top: 5px;
   }
 }
 .roster {
@@ -1643,12 +1473,12 @@ a {
   border: 2px solid white;
   border-radius: 7px 7px 0 0;
 }
-.ringside .roster + .game-panel {
+.ringside .roster + .bout > .game-panel {
   height: clamp(290px, calc(100svh - 390px), 600px);
   min-height: 0;
 }
 @media (max-width: 600px) {
-  .ringside .roster + .game-panel {
+  .ringside .roster + .bout > .game-panel {
     height: clamp(290px, 45svh, 460px);
   }
 }

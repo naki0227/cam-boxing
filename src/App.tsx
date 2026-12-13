@@ -1,3 +1,4 @@
+import { Scoreboard } from "./Scoreboard";
 import { Roster, useRoster } from "./Roster";
 import { fighters, type Fighter } from "./fighters";
 import { FightPad } from "./FightPad";
@@ -22,6 +23,7 @@ import {
 } from "./motion";
 import type { PoseTracker } from "./pose";
 import "./style.css";
+import "./battle.css";
 
 const Arena = lazy(() => import("./Arena").then((m) => ({ default: m.Arena })));
 type Credentials = { roomId: string; token: string };
@@ -503,9 +505,20 @@ export default function App() {
     manualRef.current = buttons;
     setManual(buttons);
   }
+  const fighting =
+    manual &&
+    (inPlay ||
+      (!!game &&
+        !game.ended &&
+        mode === "cpu" &&
+        networkStatus === "接続済み"));
   const active = cameraStatus !== "停止中";
   return (
-    <main className={arena ? "shell ringside" : "lobby"}>
+    <main
+      className={
+        arena ? "shell ringside" + (fighting ? " battling" : "") : "lobby"
+      }
+    >
       {mixer.failed && (
         <p role="alert">このブラウザでは音声を開始できませんでした。</p>
       )}
@@ -514,6 +527,7 @@ export default function App() {
           <i />
           CAM <em>BOXING</em>
         </a>
+        {arena && game?.ranked && <b className="rankedLabel">RANKED</b>}
         {arena ? (
           <a href="/">← ラッシュに戻る</a>
         ) : (
@@ -565,153 +579,156 @@ export default function App() {
                 disabled={pending || networkStatus === "接続中"}
               />
             )}
-            <section
-              ref={ring}
-              className={
-                "game-panel" + (manual && inPlay ? " interactive" : "")
-              }
-            >
-              <div className="arena-topline">
-                <span>
-                  <i /> {game?.ready ? "LIVE ARENA" : "ARENA PREVIEW"}
-                </span>
-                <span>
-                  {game?.ranked ? "RANKED" : "ROUND"} {game?.round ?? 1} / 3
-                </span>
-              </div>
-              {!game ? (
-                <div className="fighterTitle">
-                  <strong>{rival.toUpperCase()}</strong>
-                  {fighters[rival].title}
+            <div className="bout">
+              <section
+                ref={ring}
+                className={
+                  "game-panel" + (manual && inPlay ? " interactive" : "")
+                }
+              >
+                <div className="arena-topline">
+                  <span>
+                    <i /> {game?.ready ? "LIVE ARENA" : "ARENA PREVIEW"}
+                  </span>
+                  <span>
+                    {game?.ranked ? "RANKED" : "ROUND"} {game?.round ?? 1} / 3
+                  </span>
                 </div>
-              ) : (
-                <div className="scoreboard">
-                  <div className="score-box">
-                    <div className="score-label">
-                      <span>1P / {player.toUpperCase()}</span>
-                      <strong>
-                        {ownHP}
-                        <small>HP</small>
-                      </strong>
-                    </div>
-                    <div className="meter">
-                      <i style={{ width: `${ownHP}%` }} />
-                    </div>
-                    <div className="energy" aria-label="スタミナ">
-                      <i
-                        style={{
-                          width: (game?.stamina?.[game.you] ?? 100) + "%",
-                        }}
-                      />
-                    </div>
+                {!game ? (
+                  <div className="fighterTitle">
+                    <strong>{rival.toUpperCase()}</strong>
+                    {fighters[rival].title}
                   </div>
-                  <b className="roundTime">{game?.seconds ?? 30}</b>
-                  <div className="score-box">
-                    <div className="score-label">
-                      <span>
-                        {mode === "cpu" ? "CPU" : "2P"} / {rival.toUpperCase()}
-                      </span>
-                      <strong>
-                        {enemyHP}
-                        <small>HP</small>
-                      </strong>
-                    </div>
-                    <div className="meter enemy">
-                      <i style={{ width: `${enemyHP}%` }} />
-                    </div>
-                    <div className="energy" aria-label="スタミナ">
-                      <i
-                        style={{
-                          width: (game?.stamina?.[1 - game.you] ?? 100) + "%",
-                        }}
-                      />
-                    </div>
+                ) : (
+                  <Scoreboard
+                    round={game.round}
+                    seconds={game.seconds}
+                    own={{
+                      id: player,
+                      label: "1P",
+                      hp: ownHP,
+                      energy: game.stamina[game.you],
+                    }}
+                    enemy={{
+                      id: rival,
+                      label: mode === "cpu" ? "CPU" : "2P",
+                      hp: enemyHP,
+                      energy: game.stamina[1 - game.you],
+                    }}
+                  />
+                )}
+                <Suspense fallback={<p>リングを準備中…</p>}>
+                  <Arena
+                    stance={game?.stances[1 - (game?.you ?? 0)] ?? "neutral"}
+                    enemyHP={enemyHP}
+                    preview={!game}
+                    player={player}
+                    rival={rival}
+                    key={roomId}
+                    own={motion.stance}
+                    strike={ownStrike}
+                    incoming={enemyStrike}
+                    live={Boolean(game?.ready)}
+                    ended={Boolean(game?.ended)}
+                    onClip={setClip}
+                  />
+                </Suspense>
+                {game?.ready && !game.ended && <Command strike={ownStrike} />}
+                {ownStrike?.seq ? (
+                  <div
+                    key={roomId + ownStrike.seq}
+                    className={
+                      "impact " +
+                      (ownStrike.special ? "super " : "") +
+                      (ownStrike.hit ? "land" : "miss")
+                    }
+                  >
+                    <strong>
+                      {ownStrike.special
+                        ? finisher(ownStrike.move)
+                        : moves[ownStrike.move]}
+                    </strong>
+                    {ownStrike.counter && <small> COUNTER</small>}
+                    <b>
+                      {ownStrike.hit
+                        ? (ownStrike.combo > 1
+                            ? ownStrike.combo + " COMBO"
+                            : "HIT") +
+                          " −" +
+                          ownStrike.damage
+                        : "BLOCK / MISS"}
+                    </b>
                   </div>
+                ) : null}
+                {enemyStrike?.seq ? (
+                  <div
+                    key={"enemy" + roomId + enemyStrike.seq}
+                    className={enemyStrike.hit ? "damage" : "evade"}
+                  >
+                    {enemyStrike.special && (
+                      <small>{finisher(enemyStrike.move)} </small>
+                    )}
+                    {enemyStrike.hit
+                      ? "−" + enemyStrike.damage + " HP"
+                      : "DEFENSE"}
+                  </div>
+                ) : null}
+                {game?.ended && (
+                  <div className="finish">
+                    <strong>{finishTitle}</strong>
+                    {matchMessage}
+                  </div>
+                )}
+                {waiting && active && (
+                  <div className="holdbar" style={{ width: progress + "%" }} />
+                )}
+                <div className="arena-caption">
+                  <span className="caption-dash" />
+                  {waiting && active
+                    ? rematch
+                      ? "両手を頭より上に1.2秒で再戦"
+                      : paused
+                        ? "一時停止 · 両手を顔の横に1.2秒で再開"
+                        : "顔の横に両手を1.2秒キープ"
+                    : game?.ready && !game.ended && calibrated
+                      ? moves[motion.stance]
+                      : matchMessage}
+                  <span className="caption-dash" />
                 </div>
+              </section>
+              {manual && inPlay && !paused && (
+                <FightPad ring={ring} input={input} stance={motion.stance} />
               )}
-              <Suspense fallback={<p>リングを準備中…</p>}>
-                <Arena
-                  stance={game?.stances[1 - (game?.you ?? 0)] ?? "neutral"}
-                  enemyHP={enemyHP}
-                  preview={!game}
-                  player={player}
-                  rival={rival}
-                  key={roomId}
-                  own={motion.stance}
-                  strike={ownStrike}
-                  incoming={enemyStrike}
-                  live={Boolean(game?.ready)}
-                  ended={Boolean(game?.ended)}
-                  onClip={setClip}
-                />
-              </Suspense>
-              {game?.ready && !game.ended && <Command strike={ownStrike} />}
-              {ownStrike?.seq ? (
-                <div
-                  key={roomId + ownStrike.seq}
-                  className={
-                    "impact " +
-                    (ownStrike.special ? "super " : "") +
-                    (ownStrike.hit ? "land" : "miss")
-                  }
+              {fighting && mode === "cpu" && (
+                <button
+                  className="pause secondary"
+                  data-paused={paused}
+                  aria-label={paused ? "再開" : "一時停止"}
+                  onClick={() => {
+                    setPaused(!paused);
+                    sendReady(paused);
+                  }}
                 >
-                  <strong>
-                    {ownStrike.special
-                      ? finisher(ownStrike.move)
-                      : moves[ownStrike.move]}
-                  </strong>
-                  {ownStrike.counter && <small> COUNTER</small>}
-                  <b>
-                    {ownStrike.hit
-                      ? (ownStrike.combo > 1
-                          ? ownStrike.combo + " COMBO"
-                          : "HIT") +
-                        " −" +
-                        ownStrike.damage
-                      : "BLOCK / MISS"}
-                  </b>
-                </div>
-              ) : null}
-              {enemyStrike?.seq ? (
-                <div
-                  key={"enemy" + roomId + enemyStrike.seq}
-                  className={enemyStrike.hit ? "damage" : "evade"}
-                >
-                  {enemyStrike.special && (
-                    <small>{finisher(enemyStrike.move)} </small>
-                  )}
-                  {enemyStrike.hit
-                    ? "−" + enemyStrike.damage + " HP"
-                    : "DEFENSE"}
-                </div>
-              ) : null}
-              {game?.ended && (
-                <div className="finish">
-                  <strong>{finishTitle}</strong>
-                  {matchMessage}
-                </div>
+                  <svg
+                    aria-hidden="true"
+                    viewBox="0 0 24 24"
+                    width="21"
+                    height="21"
+                    fill="currentColor"
+                  >
+                    <path
+                      d={
+                        paused
+                          ? "M5 2L22 12 5 22Z"
+                          : "M5 3h5v18H5zM14 3h5v18h-5z"
+                      }
+                    />
+                  </svg>
+                  {paused ? "再開" : "一時停止"}
+                </button>
               )}
-              {waiting && active && (
-                <div className="holdbar" style={{ width: progress + "%" }} />
-              )}
-              <div className="arena-caption">
-                <span className="caption-dash" />
-                {waiting && active
-                  ? rematch
-                    ? "両手を頭より上に1.2秒で再戦"
-                    : paused
-                      ? "一時停止 · 両手を顔の横に1.2秒で再開"
-                      : "顔の横に両手を1.2秒キープ"
-                  : game?.ready && !game.ended && calibrated
-                    ? moves[motion.stance]
-                    : matchMessage}
-                <span className="caption-dash" />
-              </div>
-            </section>
-            {manual && inPlay && (
-              <FightPad ring={ring} input={input} stance={motion.stance} />
-            )}
-            {manual && (
+            </div>
+            {manual && !fighting && (
               <div className="entry">
                 {networkStatus === "切断" && roomId && !game?.ended ? (
                   <a href="/?arena=1">切断されました · 対戦選択へ戻る</a>
@@ -738,16 +755,6 @@ export default function App() {
                       友達を招待
                     </button>
                   </>
-                ) : mode === "cpu" ? (
-                  <button
-                    className="secondary"
-                    onClick={() => {
-                      setPaused(!paused);
-                      sendReady(paused);
-                    }}
-                  >
-                    {paused ? "再開" : "一時停止"}
-                  </button>
                 ) : inviteURL && !game?.ready ? (
                   <>
                     <button

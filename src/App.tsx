@@ -291,10 +291,16 @@ export default function App() {
       }
       let frame = 0;
       let lastDetection = 0;
+      let lastVideoTime = -1;
       let lastMotionUI = 0;
       let lostSince = 0;
       const loop = (now: number) => {
-        if (now - lastDetection >= 33 && element.readyState >= 2) {
+        if (
+          now - lastDetection >= 32 &&
+          element.readyState >= 2 &&
+          element.currentTime !== lastVideoTime
+        ) {
+          lastVideoTime = element.currentTime;
           lastDetection = now;
           points.current = runningTracker.detect(element, now);
           drawSkeleton(canvas.current!, points.current);
@@ -882,7 +888,7 @@ export default function App() {
                 </>
               ) : (
                 <p>
-                  左手を前へ出すとジャブ、右手ならストレート。横から内側に動かすとフック、下から上に動かすとアッパー。左右どちらの手でも使えます。
+                  両拳を顔の横に置いてガード。片方の肘と拳を一緒に前へ出すと左はジャブ、右はストレート。肘を上げて内側に振るとフック、下から鼻の高さまで拳を突き上げるとアッパー。打つたびに構えに戻します。
                 </p>
               )}
               <p>

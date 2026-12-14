@@ -87,3 +87,43 @@ describe("room rules", () => {
     expect(apply(room, 0, "invalid", 0, [true, false])).toBe(false);
   });
 });
+
+import { MotionDetector } from "../src/motion";
+it("plays a full 90-second CPU match with noisy guard and zero phantom hits", () => {
+  const d = new MotionDetector();
+  const points = Array.from({ length: 33 }, () => ({
+    x: 0.5,
+    y: 0.32,
+    z: 0,
+    visibility: 0.99,
+  }));
+  points[0].y = 0.24;
+  points[11].x = 0.65;
+  points[12].x = 0.35;
+  points[11].y = points[12].y = 0.45;
+  points[13].y = points[14].y = 0.53;
+  points[15].x = 0.6;
+  points[16].x = 0.4;
+  d.calibrate(points);
+  const room = createRoom("guard", "cpu", 0);
+  const players: [boolean, boolean] = [true, false];
+  setReady(room, 0, true);
+  room.lastTick = 0;
+  for (let t = 0; t <= 90000; t += 50) {
+    const frame = points.map((pt, i) => ({
+      ...pt,
+      x: pt.x + 0.012 * Math.cos(i * t),
+      y: pt.y + 0.015 * Math.sin(i + t),
+    }));
+    frame[15].z = Math.floor(t / 200) % 2 ? -0.24 : 0;
+    frame[16].z = 0.08 * Math.cos(t);
+    const motion = d.update(frame, t);
+    advance(room, t);
+    apply(room, 0, motion.stance, t, players);
+    if (motion.punch) apply(room, 0, motion.punch, t, players);
+    if (t % 750 === 0) apply(room, 1, cpuAction(room), t, players);
+  }
+  expect(room.players[0].strike.seq).toBe(0);
+  expect(room.players[1]?.hp).toBe(100);
+  expect(room).toMatchObject({ ended: true, winner: -1, reason: "DECISION" });
+});

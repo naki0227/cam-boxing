@@ -21,6 +21,7 @@ import {
   canTrack,
   trackingHint,
   inCameraUnits,
+  cameraHands,
   MotionDetector,
   type Action,
   type Motion,
@@ -98,6 +99,25 @@ export default function App() {
   const video = useRef<HTMLVideoElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const detector = useRef(new MotionDetector());
+  const [reversed, setReversed] = useState(() => {
+    try {
+      return localStorage.getItem("boxing:reverseHands") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const reversedRef = useRef(reversed);
+  function reverseHands() {
+    const next = !reversedRef.current;
+    reversedRef.current = next;
+    setReversed(next);
+    detector.current.resetHands();
+    try {
+      localStorage.setItem("boxing:reverseHands", next ? "1" : "0");
+    } catch {
+      /* session only */
+    }
+  }
   const points = useRef<NormalizedLandmark[] | undefined>(undefined);
   const socket = useRef<WebSocket | null>(null);
   const lastStance = useRef<Action>("neutral");
@@ -310,7 +330,10 @@ export default function App() {
         ) {
           lastVideoTime = element.currentTime;
           lastDetection = now;
-          const raw = runningTracker.detect(element, now);
+          const raw = cameraHands(
+            runningTracker.detect(element, now),
+            reversedRef.current,
+          );
           const overlay = canvas.current!;
           if (
             overlay.width !== element.videoWidth ||
@@ -353,7 +376,11 @@ export default function App() {
           else if (!lostSince) lostSince = now;
           else if (now - lostSince > 850) pauseCPU();
           observe.current(now);
-          const result = detector.current.update(points.current, now);
+          const result = detector.current.update(
+            points.current,
+            now,
+            reversedRef.current,
+          );
           if (result.punch) showMoveUntil = now + 330;
           if (
             result.punch ||
@@ -953,6 +980,8 @@ export default function App() {
             video={video}
             canvas={canvas}
             cameraStatus={cameraStatus}
+            reversed={reversed}
+            onReverse={reverseHands}
             canCalibrate={canCalibrate}
             networkStatus={networkStatus}
             calibrated={calibrated}

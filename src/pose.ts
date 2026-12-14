@@ -88,4 +88,24 @@ export function drawSkeleton(
     context.arc(point.x * width, point.y * height, 5, 0, Math.PI * 2);
     context.fill();
   }
+  // Counter the mirrored preview so anatomical hand labels remain readable.
+  context.save();
+  context.scale(-1, 1);
+  const r = Math.max(13, width * 0.038);
+  context.font = "bold " + Math.round(r * 1.25) + "px sans-serif";
+  context.textAlign = "center";
+  context.textBaseline = "middle";
+  for (const i of [15, 16]) {
+    const hand = points[i];
+    if (!hand || (hand.visibility ?? 1) < 0.35) continue;
+    const x = -Math.max(r, Math.min(width - r, hand.x * width)),
+      y = Math.max(r, Math.min(height - r, hand.y * height));
+    context.fillStyle = i === 15 ? "#1260a7" : "#cc2415";
+    context.beginPath();
+    context.arc(x, y, r, 0, Math.PI * 2);
+    context.fill();
+    context.fillStyle = "white";
+    context.fillText(i === 15 ? "左" : "右", x, y);
+  }
+  context.restore();
 }

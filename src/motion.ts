@@ -61,6 +61,19 @@ export function inCameraUnits(
   if (!points || !width || !height) return points;
   return points.map((point) => ({ ...point, y: (point.y * height) / width }));
 }
+// Remap complete arm chains together for mirrored camera drivers. This
+// affects camera controls only. Leave video coordinates unchanged.
+export function cameraHands(p: Pose | undefined, reverse: boolean) {
+  if (!reverse || !p) return p;
+  const out = p.slice();
+  for (const i of [11, 13, 15, 17, 19, 21]) {
+    if (i + 1 < p.length) {
+      out[i] = p[i + 1];
+      out[i + 1] = p[i];
+    }
+  }
+  return out;
+}
 export function fistVisible(p: Pose, side: Hand) {
   return visible(p[15 + side], 0.35);
 }
@@ -149,10 +162,10 @@ function approaching(from: Pose, to: Pose, side: Hand, width: number) {
     if (
       before > 0.04 &&
       after > before * 1.19 &&
-      after - before > 0.035 &&
+      after - before > 0.028 &&
       after < 0.8 &&
       to[11 + side].z - to[finger].z - (from[11 + side].z - from[finger].z) >
-        0.12 * width
+        0.065 * width
     )
       count++;
   }
@@ -179,11 +192,23 @@ function strike(
   const wrist = to[15 + side],
     shoulder = to[11 + side],
     elbow = to[13 + side];
+  // Only launch from the anatomical side of the guard. Ignore the return
+  // from a cross and a sudden inversion of the shoulder labels.
+  const direction = Math.sign(from[12 - side].x - from[11 + side].x);
+  const center = (from[11].x + from[12].x) / 2;
+  if (
+    (from[15 + side].x - center) * direction > width * 0.07 ||
+    (to[12 - side].x - to[11 + side].x) * direction <= 0
+  )
+    return null;
   // Raising both hands, moving towards the camera and crossed wrist IDs are not attacks.
   if (
     other &&
     ((other.rise > 0.3 && rise > 0.3) ||
-      (other.forward > 0.32 && forward > 0.32) ||
+      (Math.min(other.forward, forward) > 0.26 &&
+        Math.abs(other.forward - forward) < 0.18) ||
+      (Math.min(other.across, across) > 0.21 &&
+        Math.max(other.forward, forward) < 0.32) ||
       (other.across > 0.3 && across > 0.3))
   )
     return null;
@@ -191,7 +216,30 @@ function strike(
   // evidence rather than turning noisy depth alone into a punch.
   const high = wrist.y < shoulder.y + width * 0.22;
   if (high) {
-    if (across > 0.43 && across > Math.abs(rise) * 1.2 && forward > 0.08)
+    const growth = forward > 0.18 && approaching(from, to, side, width);
+    const driving =
+      elbowTracked(from, side) &&
+      elbowTracked(to, side) &&
+      elbow.y <= shoulder.y + width * 0.28 &&
+      (lift > 0.12 || drive > 0.1) &&
+      wrist.z < elbow.z - width * 0.045;
+    // Depth-dominant crosses can pass the screen center. Decide their
+    // direction before looking at the horizontal arc of a hook.
+    if (
+      Math.abs(rise) < 0.37 &&
+      Math.abs(across) < 0.58 &&
+      (growth ||
+        (forward > 0.32 &&
+          forward > 1.25 * Math.abs(across) &&
+          (driving || Math.abs(across) > 0.14)))
+    )
+      return side === 0 ? "left_punch" : "right_punch";
+
+    if (
+      across > 0.43 &&
+      across > Math.abs(rise) * 1.2 &&
+      (forward > 0.17 || (forward > 0.08 && driving))
+    )
       return side === 0 ? "left_hook" : "right_hook";
     if (
       rise > 0.44 &&
@@ -204,7 +252,8 @@ function strike(
       across > 0.14 && across < 0.44 && Math.abs(rise) < 0.31;
     if (
       forward > 0.23 &&
-      (diagonallyForward || approaching(from, to, side, width))
+      diagonallyForward &&
+      (driving || !elbowTracked(to, side) || forward > 0.34)
     )
       return side === 0 ? "left_punch" : "right_punch";
   }
@@ -248,12 +297,46 @@ function strike(
   return null;
 }
 
+// When two wrists overlap MediaPipe can exchange their IDs. Correct only
+// an unambiguous two-way swap, not a hook passing a stationary glove.
+function continueHands(last: Pose, current: Pose, width: number) {
+  if (![last, current].every((p) => fistVisible(p, 0) && fistVisible(p, 1)))
+    return current;
+  const cost = (i: number, j: number) =>
+    Math.hypot(
+      last[i].x -
+        current[j].x -
+        (last[11].x + last[12].x - current[11].x - current[12].x) / 2,
+      last[i].y -
+        current[j].y -
+        (last[11].y + last[12].y - current[11].y - current[12].y) / 2,
+    );
+  if (
+    cost(15, 15) - cost(15, 16) < width * 0.2 ||
+    cost(16, 16) - cost(16, 15) < width * 0.2
+  )
+    return current;
+  const result = current.slice();
+  for (const i of [15, 17, 19, 21]) {
+    if (i + 1 < current.length) {
+      result[i] = current[i + 1];
+      result[i + 1] = current[i];
+    }
+  }
+  return result;
+}
+
 export class MotionDetector {
   private calibration: Calibration | null = null;
   private trail: Sample[] = [];
   private guarding = false;
   private recovery: (Pose | null)[] = [null, null];
   private lastPunch = -Infinity;
+
+  resetHands() {
+    this.trail = [];
+    this.recovery = [null, null];
+  }
 
   get calibrated() {
     return this.calibration !== null;
@@ -269,14 +352,17 @@ export class MotionDetector {
       shoulderX: (points[11].x + points[12].x) / 2,
       width,
     };
-    this.trail = [];
+    this.resetHands();
     this.guarding = false;
-    this.recovery = [null, null];
     this.lastPunch = -Infinity;
     return true;
   }
 
-  update(raw: NormalizedLandmark[] | undefined, now: number): Motion {
+  update(
+    raw: NormalizedLandmark[] | undefined,
+    now: number,
+    handsReversed = false,
+  ): Motion {
     if (!this.calibration || !canTrack(raw, true)) {
       this.trail = [];
       return { stance: "neutral", punch: null, confidence: 0 };
@@ -286,7 +372,7 @@ export class MotionDetector {
     // The virtual target is only for guard distance and strike height.
     // Don't feed it back to calibration, head gestures or the camera overlay.
     const faceSeen = visible(raw[0]);
-    const points = faceSeen ? raw : raw.slice();
+    let points = faceSeen ? raw : raw.slice();
     if (!faceSeen)
       points[0] = {
         x: (raw[11].x + raw[12].x) / 2,
@@ -303,7 +389,8 @@ export class MotionDetector {
     const duck = faceSeen && points[0].y - baseline.noseY > width * 0.36;
     const lean =
       ((points[0].x - (points[11].x + points[12].x) / 2) *
-        Math.sign(points[12].x - points[11].x)) /
+        Math.sign(points[12].x - points[11].x) *
+        (handsReversed ? -1 : 1)) /
       width;
     let stance: Action = "neutral";
     const offset =
@@ -342,7 +429,14 @@ export class MotionDetector {
     this.trail = this.trail.filter((s) => now - s.time <= windowMs);
     const prev = this.trail.at(-1);
     let punch: Action | null = null;
+    const candidates: {
+      side: Hand;
+      move: Action;
+      home: Pose;
+      score: number;
+    }[] = [];
     if (prev) {
+      points = continueHands(prev.pose, points, width);
       for (const side of [0, 1] as const) {
         if (!fistVisible(points, side) || !fistVisible(prev.pose, side))
           continue;
@@ -398,13 +492,22 @@ export class MotionDetector {
             strike(b.pose, prev.pose, side, width) !== candidate
           )
             continue;
-          punch = candidate;
-          this.lastPunch = now;
-          this.recovery[side] = b.pose;
-          this.trail = [];
+          const { forward, across, rise } = travel(b.pose, points, side, width);
+          const score = Math.max(0, forward) + 0.55 * Math.hypot(across, rise);
+          candidates.push({ side, move: candidate, home: b.pose, score });
           break;
         }
-        if (punch) break;
+      }
+      candidates.sort((a, b) => b.score - a.score);
+      const [best, second] = candidates;
+      if (best && (!second || best.score > second.score * 1.3)) {
+        punch = best.move;
+        this.lastPunch = now;
+        this.recovery[best.side] = best.home;
+        this.trail = [];
+      } else if (second) {
+        // An ambiguous double motion must not turn into a late punch.
+        this.trail = [];
       }
     }
     this.trail.push({

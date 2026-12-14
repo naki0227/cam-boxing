@@ -7,6 +7,8 @@ type Props = {
   canvas: RefObject<HTMLCanvasElement | null>;
   cameraStatus: string;
   canCalibrate: boolean;
+  reversed: boolean;
+  onReverse: () => void;
   networkStatus: string;
   calibrated: boolean;
   motion: Motion;
@@ -23,6 +25,8 @@ export function Controls({
   canvas,
   cameraStatus,
   canCalibrate,
+  reversed,
+  onReverse,
   networkStatus,
   calibrated,
   motion,
@@ -86,10 +90,18 @@ export function Controls({
             {calibrated ? "位置を合わせ直す" : "今の位置で設定"}
           </button>
         </div>
+        <button
+          type="button"
+          className="secondary swapHands"
+          aria-pressed={reversed}
+          onClick={onReverse}
+        >
+          {reversed ? "左右を元に戻す" : "パンチの左右を入れ替える"}
+        </button>
         <p className="hint setup-hint">
           {calibrated
-            ? "肘は映らなくてもOK。顔の横から片方の拳を少し内側へ突き出そう。"
-            : "顔と両肩で自動設定。肘は画面の外でもOK。"}
+            ? "左でジャブ、右でストレート。拳をまっすぐ前に出し、構えに戻そう。"
+            : "顔と両肩で自動設定。右手に「右」と出るか確認しよう。"}
         </p>
       </div>
       <div className="side-stack">

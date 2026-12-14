@@ -1518,3 +1518,12 @@ a {
   white-space: nowrap;
   font-weight: 800;
 }
+.camera-card .swapHands {
+  margin-top: 10px;
+  width: 100%;
+  font-size: 13px;
+}
+.camera-card .swapHands[aria-pressed="true"] {
+  border-color: #ffac71;
+  color: #ffce92;
+}

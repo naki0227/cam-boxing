@@ -419,3 +419,88 @@ it("requires real shoulders and at least one fist when the face is hidden", () =
   expect(canTrack(p, true)).toBe(false);
   expect(d.update(p, 150)).toMatchObject({ confidence: 0, punch: null });
 });
+
+function recognize(end: ReturnType<typeof guard>, start = guard()) {
+  const d = new MotionDetector();
+  d.calibrate(start);
+  return [start, start, end, end, end]
+    .map((f, i) => d.update(f, i * 45).punch)
+    .filter(Boolean);
+}
+it("does not choose a left guard adjustment over a committed rear straight", () => {
+  const right = attack(1, "punch");
+  right[15].x += 0.055;
+  right[15].z = -0.078;
+  expect(recognize(right)).toEqual(["right_punch"]);
+});
+it("keeps a forward-dominant right punch straight when it crosses the center", () => {
+  const right = attack(1, "punch");
+  right[16].x = 0.46;
+  expect(recognize(right)).toEqual(["right_punch"]);
+});
+it("does not turn both hands closing the guard into a hook", () => {
+  const close = guard();
+  close[15].x = 0.534;
+  close[15].z = -0.03;
+  close[16].x = 0.52;
+  close[16].z = -0.03;
+  expect(recognize(close)).toEqual([]);
+});
+it("does not turn a hand moving back to its shoulder from across the face into a punch", () => {
+  const crossed = guard();
+  crossed[16].x = 0.39;
+  const back = guard();
+  back[16].x = 0.32;
+  back[16].z = -0.09;
+  expect(recognize(back, crossed)).toEqual([]);
+});
+it("detects head-on right reach from coherent fingertip growth with cropped elbows", () => {
+  const start = guard();
+  start[13].visibility = start[14].visibility = 0;
+  for (const i of [18, 20, 22])
+    start[i] = { ...start[16], y: 0.272, x: 0.6 + (i - 20) * 0.009 };
+  const end = structuredClone(start);
+  end[16].z = -0.074;
+  for (const i of [18, 20, 22]) {
+    end[i].y = 0.258;
+    end[i].x = 0.6 + (i - 20) * 0.012;
+    end[i].z = -0.025;
+  }
+  expect(recognize(end, start)).toEqual(["right_punch"]);
+});
+
+import { cameraHands } from "./motion";
+it("follows the original right fist when the landmark IDs switch", () => {
+  const start = guard();
+  const hit = attack(1, "punch");
+  for (const i of [15, 17, 19, 21]) [hit[i], hit[i + 1]] = [hit[i + 1], hit[i]];
+  expect(recognize(hit, start)).toEqual(["right_punch"]);
+});
+it("maps a mirrored rear straight and clears motion history on a hand switch", () => {
+  const d = new MotionDetector();
+  const g = guard();
+  d.calibrate(g);
+  d.update(g, 0);
+  d.update(g, 40);
+  d.resetHands();
+  const a = cameraHands(g, true)!;
+  const b = cameraHands(attack(0, "punch"), true)!;
+  expect(
+    [a, a, b, b].map((f, i) => d.update(f, i * 40 + 80).punch).filter(Boolean),
+  ).toEqual(["right_punch"]);
+  expect(cameraHands(a, true)).toEqual(g);
+});
+it("does not auto-punch for simultaneous gloved motion", () => {
+  const hit = attack(0, "punch");
+  const r = attack(1, "punch");
+  hit[14] = r[14];
+  hit[16] = r[16];
+  expect(recognize(hit)).toEqual([]);
+});
+it("keeps weaving direction independent of punch remapping", () => {
+  const d = new MotionDetector();
+  const p = guard();
+  d.calibrate(p);
+  p[0].x = 0.38;
+  expect(d.update(cameraHands(p, true), 100, true).stance).toBe("weave_left");
+});

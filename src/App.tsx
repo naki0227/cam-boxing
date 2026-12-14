@@ -18,6 +18,7 @@ import {
   gesture,
   moves,
   validPose,
+  canTrack,
   trackingHint,
   inCameraUnits,
   MotionDetector,
@@ -348,7 +349,7 @@ export default function App() {
             )
               calibrate();
           } else stableSince = 0;
-          if (validPose(points.current)) lostSince = 0;
+          if (canTrack(points.current, calibratedRef.current)) lostSince = 0;
           else if (!lostSince) lostSince = now;
           else if (now - lostSince > 850) pauseCPU();
           observe.current(now);
@@ -370,7 +371,7 @@ export default function App() {
             send(result.punch);
             window.setTimeout(() => send(lastStance.current), 300);
           }
-          setCameraStatus(trackingHint(points.current));
+          setCameraStatus(trackingHint(points.current, calibratedRef.current));
         }
         frame = requestAnimationFrame(loop);
       };

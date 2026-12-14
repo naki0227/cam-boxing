@@ -35,9 +35,14 @@ export type Motion = {
   punch: Action | null;
   confidence: number;
 };
-type Calibration = { noseY: number; shoulderX: number; width: number };
+type Calibration = {
+  noseY: number;
+  shoulderX: number;
+  width: number;
+  headHeight: number;
+};
 
-const required = [0, 11, 12];
+const shoulders = [11, 12];
 function visible(point: NormalizedLandmark | undefined, min = 0.35) {
   return (
     !!point &&
@@ -59,8 +64,10 @@ export function inCameraUnits(
 export function fistVisible(p: Pose, side: Hand) {
   return visible(p[15 + side], 0.35);
 }
-export function trackingHint(p: Pose | undefined) {
-  if (!validPose(p)) return "顔と両肩を映してください";
+export function trackingHint(p: Pose | undefined, calibrated = false) {
+  if (!hasShoulders(p))
+    return calibrated ? "両肩を映してください" : "顔と両肩を映してください";
+  if (!calibrated && !visible(p[0])) return "顔と両肩を映してください";
   if (distance(p[11], p[12]) < 0.075) return "少し近づいてください";
   const left = fistVisible(p, 0),
     right = fistVisible(p, 1);
@@ -75,13 +82,29 @@ export function trackingHint(p: Pose | undefined) {
 const distance = (a: NormalizedLandmark, b: NormalizedLandmark) =>
   Math.hypot(a.x - b.x, a.y - b.y);
 
-export function validPose(
+// Only setup and explicit face gestures need a measured nose.
+export function validPose(points: Pose | undefined): points is Pose {
+  return hasShoulders(points) && visible(points[0]);
+}
+
+export function canTrack(
+  points: Pose | undefined,
+  calibrated: boolean,
+): points is Pose {
+  return (
+    hasShoulders(points) &&
+    (visible(points[0]) ||
+      (calibrated && (fistVisible(points, 0) || fistVisible(points, 1))))
+  );
+}
+
+function hasShoulders(
   points: NormalizedLandmark[] | undefined,
 ): points is NormalizedLandmark[] {
   return (
     !!points &&
     points.length >= 17 &&
-    required.every((index) => visible(points[index]))
+    shoulders.every((index) => visible(points[index]))
   );
 }
 
@@ -242,6 +265,7 @@ export class MotionDetector {
     if (width < 0.075) return false;
     this.calibration = {
       noseY: points[0].y,
+      headHeight: (points[11].y + points[12].y) / 2 - points[0].y,
       shoulderX: (points[11].x + points[12].x) / 2,
       width,
     };
@@ -252,20 +276,31 @@ export class MotionDetector {
     return true;
   }
 
-  update(points: NormalizedLandmark[] | undefined, now: number): Motion {
-    if (!validPose(points) || !this.calibration) {
+  update(raw: NormalizedLandmark[] | undefined, now: number): Motion {
+    if (!this.calibration || !canTrack(raw, true)) {
       this.trail = [];
       return { stance: "neutral", punch: null, confidence: 0 };
     }
     const baseline = this.calibration;
     const width = baseline.width;
+    // The virtual target is only for guard distance and strike height.
+    // Don't feed it back to calibration, head gestures or the camera overlay.
+    const faceSeen = visible(raw[0]);
+    const points = faceSeen ? raw : raw.slice();
+    if (!faceSeen)
+      points[0] = {
+        x: (raw[11].x + raw[12].x) / 2,
+        y: (raw[11].y + raw[12].y) / 2 - baseline.headHeight,
+        z: 0,
+        visibility: 0,
+      };
     const nearFace = [15, 16].every(
       (i) =>
         visible(points[i], 0.32) &&
         distance(points[i], points[0]) < width * (this.guarding ? 0.97 : 0.85),
     );
     this.guarding = nearFace;
-    const duck = points[0].y - baseline.noseY > width * 0.36;
+    const duck = faceSeen && points[0].y - baseline.noseY > width * 0.36;
     const lean =
       ((points[0].x - (points[11].x + points[12].x) / 2) *
         Math.sign(points[12].x - points[11].x)) /
@@ -276,12 +311,12 @@ export class MotionDetector {
     if (Math.abs(offset) > 0.33)
       stance = offset < 0 ? "step_left" : "step_right";
     else if (duck) stance = "duck";
-    else if (lean < -0.28) stance = "weave_left";
-    else if (lean > 0.28) stance = "weave_right";
+    else if (faceSeen && lean < -0.28) stance = "weave_left";
+    else if (faceSeen && lean > 0.28) stance = "weave_right";
     else if (nearFace) stance = "guard";
 
     const confidence = Math.min(
-      ...required.map((i) => points[i].visibility ?? 1),
+      ...shoulders.map((i) => points[i].visibility ?? 1),
     );
     const last = this.trail.at(-1);
     // Keep four observations at a low but regular frame rate. A sudden
@@ -348,7 +383,10 @@ export class MotionDetector {
               .some(
                 (s) =>
                   !fistVisible(s.pose, side) ||
-                  reference - (s.pose[15 + side].visibility ?? 1) > 0.35,
+                  (reference - (s.pose[15 + side].visibility ?? 1) > 0.35 &&
+                    (visible(s.pose[0]) ||
+                      distance(s.pose[15 + side], s.pose[0]) > width * 0.55 ||
+                      (s.pose[15 + side].visibility ?? 1) < 0.5)),
               )
           )
             continue;

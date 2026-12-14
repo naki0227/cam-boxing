@@ -370,3 +370,52 @@ it("handles uneven frame delivery during a cropped jab", () => {
     times.map((t) => d.update(t < 626 ? g : hit, t).punch).filter(Boolean),
   ).toEqual(["left_punch"]);
 });
+
+import { canTrack, validPose } from "./motion";
+it.each([0, 1] as const)(
+  "keeps a cropped punch when the fist covers the nose on side %i",
+  (side) => {
+    const d = new MotionDetector();
+    const g = guard();
+    g[13].visibility = g[14].visibility = g[16 - side].visibility = 0;
+    d.calibrate(g);
+    const hit = structuredClone(g);
+    hit[0] = { x: NaN, y: NaN, z: NaN, visibility: 0 };
+    hit[15 + side] = { x: 0.5, y: 0.26, z: -0.12, visibility: 0.58 };
+    expect(validPose(hit)).toBe(false);
+    expect(canTrack(hit, false)).toBe(false);
+    expect(canTrack(hit, true)).toBe(true);
+    expect(trackingHint(hit, true)).toContain(side === 0 ? "左手" : "右手");
+    expect(gesture(hit, false)).toBe(false);
+    const frames = [g, g, hit, hit, hit, g, g];
+    const moves = frames
+      .map((f, i) => d.update(f, i * 45).punch)
+      .filter(Boolean);
+    expect(moves).toEqual([side === 0 ? "left_punch" : "right_punch"]);
+    expect(hit[0].x).toBeNaN();
+  },
+);
+it("keeps guard during face occlusion without creating head movement or punches", () => {
+  const d = new MotionDetector();
+  const g = guard();
+  d.calibrate(g);
+  for (let t = 0; t < 3000; t += 45) {
+    const p = guard();
+    p[0] = { x: 0.1, y: 0.92, z: 0, visibility: 0.02 };
+    p[15].z = Math.sin(t) * 0.18;
+    expect(d.update(p, t)).toMatchObject({ stance: "guard", punch: null });
+  }
+  expect(d.update(g, 3050)).toMatchObject({ stance: "guard", punch: null });
+});
+it("requires real shoulders and at least one fist when the face is hidden", () => {
+  const d = new MotionDetector();
+  const p = guard();
+  d.calibrate(p);
+  p[0].visibility = 0;
+  p[15].visibility = p[16].visibility = 0;
+  expect(canTrack(p, true)).toBe(false);
+  p[15].visibility = 1;
+  p[11].visibility = 0;
+  expect(canTrack(p, true)).toBe(false);
+  expect(d.update(p, 150)).toMatchObject({ confidence: 0, punch: null });
+});

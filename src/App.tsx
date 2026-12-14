@@ -18,6 +18,8 @@ import {
   gesture,
   moves,
   validPose,
+  trackingHint,
+  inCameraUnits,
   MotionDetector,
   type Action,
   type Motion,
@@ -78,6 +80,7 @@ export default function App() {
   const punch = useRef<(move: Action) => void>(() => {});
   const initialRoom = new URLSearchParams(location.search).get("room") ?? "";
   const [roomId, setRoomId] = useState(initialRoom);
+  const [canCalibrate, setCanCalibrate] = useState(false);
   const [cameraStatus, setCameraStatus] = useState("停止中");
   const [networkStatus, setNetworkStatus] = useState("未接続");
   const [motion, setMotion] = useState<Motion>({
@@ -294,6 +297,10 @@ export default function App() {
       let lastVideoTime = -1;
       let lastMotionUI = 0;
       let lostSince = 0;
+      let stableSince = 0;
+      let lastCenter = 0;
+      let lastWidth = 0;
+      let showMoveUntil = 0;
       const loop = (now: number) => {
         if (
           now - lastDetection >= 32 &&
@@ -302,14 +309,55 @@ export default function App() {
         ) {
           lastVideoTime = element.currentTime;
           lastDetection = now;
-          points.current = runningTracker.detect(element, now);
-          drawSkeleton(canvas.current!, points.current);
+          const raw = runningTracker.detect(element, now);
+          const overlay = canvas.current!;
+          if (
+            overlay.width !== element.videoWidth ||
+            overlay.height !== element.videoHeight
+          ) {
+            overlay.width = element.videoWidth;
+            overlay.height = element.videoHeight;
+          }
+          drawSkeleton(overlay, raw);
+          points.current = inCameraUnits(
+            raw,
+            element.videoWidth,
+            element.videoHeight,
+          );
+          const body = points.current;
+          const ready =
+            validPose(body) && Math.abs(body[11].x - body[12].x) >= 0.075;
+          setCanCalibrate(ready);
+          if (ready) {
+            const center = (body[11].x + body[12].x) / 2;
+            const width = Math.abs(body[11].x - body[12].x);
+            if (
+              !stableSince ||
+              Math.abs(center - lastCenter) > width * 0.15 ||
+              Math.abs(width - lastWidth) > width * 0.18
+            ) {
+              stableSince = now;
+              lastCenter = center;
+              lastWidth = width;
+            }
+            if (
+              !calibratedRef.current &&
+              !socket.current &&
+              !document.hidden &&
+              now - stableSince >= 400
+            )
+              calibrate();
+          } else stableSince = 0;
           if (validPose(points.current)) lostSince = 0;
           else if (!lostSince) lostSince = now;
           else if (now - lostSince > 850) pauseCPU();
           observe.current(now);
           const result = detector.current.update(points.current, now);
-          if (result.punch || now - lastMotionUI >= 100) {
+          if (result.punch) showMoveUntil = now + 330;
+          if (
+            result.punch ||
+            (now >= showMoveUntil && now - lastMotionUI >= 100)
+          ) {
             setMotion(result);
             lastMotionUI = now;
           }
@@ -322,11 +370,7 @@ export default function App() {
             send(result.punch);
             window.setTimeout(() => send(lastStance.current), 300);
           }
-          setCameraStatus(
-            validPose(points.current)
-              ? "骨格を追跡中"
-              : "身体を画面に入れてください",
-          );
+          setCameraStatus(trackingHint(points.current));
         }
         frame = requestAnimationFrame(loop);
       };
@@ -372,6 +416,7 @@ export default function App() {
     stopCamera.current = null;
     detector.current = new MotionDetector();
     points.current = undefined;
+    setCanCalibrate(false);
     lastStance.current = "neutral";
     send("neutral");
     setCalibrated(false);
@@ -399,7 +444,7 @@ export default function App() {
                 ? "選手が入場中です"
                 : "対戦相手を待っています"
               : "ルームに参加しよう"
-            : moves[motion.stance]
+            : moves[motion.punch ?? motion.stance]
       : game?.ended
         ? game.winner === -1
           ? "DRAW"
@@ -424,7 +469,7 @@ export default function App() {
       ? null
       : rematch
         ? "again"
-        : !calibrated && (handsFree || roomId)
+        : (!calibrated && roomId) || (handsFree && !roomId && !pending)
           ? "start"
           : null
     : rushWait;
@@ -575,6 +620,7 @@ export default function App() {
         <Rush
           gold={gold.active}
           shop={gold.button}
+          tracking={cameraStatus}
           mixer={mixer}
           progress={progress}
           setWait={setRushWait}
@@ -722,10 +768,10 @@ export default function App() {
                     ? rematch
                       ? "両手を頭より上に1.2秒で再戦"
                       : paused
-                        ? "一時停止 · 両手を顔の横に1.2秒で再開"
-                        : "顔の横に両手を1.2秒キープ"
+                        ? "一時停止 · 片手を顔の横に1.2秒で再開"
+                        : "顔の横に片手を1.2秒キープ"
                     : game?.ready && !game.ended && calibrated
-                      ? moves[motion.stance]
+                      ? moves[motion.punch ?? motion.stance]
                       : matchMessage}
                   <span className="caption-dash" />
                 </div>
@@ -832,7 +878,9 @@ export default function App() {
               {active && (
                 <b>
                   {cameraStatus} ·{" "}
-                  {waiting ? progress + "%" : moves[motion.stance]}
+                  {waiting
+                    ? progress + "%"
+                    : moves[motion.punch ?? motion.stance]}
                 </b>
               )}
               <button
@@ -888,7 +936,7 @@ export default function App() {
                 </>
               ) : (
                 <p>
-                  両拳を顔の横に置いてガード。片方の肘と拳を一緒に前へ出すと左はジャブ、右はストレート。肘を上げて内側に振るとフック、下から鼻の高さまで拳を突き上げるとアッパー。打つたびに構えに戻します。
+                  両拳を顔の横に置いてガード。肘は画面外でもOK。片方の拳を少し内側へ突き出すと左はジャブ、右はストレート。横から内側に振るとフック、下から鼻の高さまで拳を突き上げるとアッパー。打つたびに構えに戻します。
                 </p>
               )}
               <p>
@@ -904,6 +952,7 @@ export default function App() {
             video={video}
             canvas={canvas}
             cameraStatus={cameraStatus}
+            canCalibrate={canCalibrate}
             networkStatus={networkStatus}
             calibrated={calibrated}
             motion={motion}

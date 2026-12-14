@@ -15,9 +15,9 @@ export async function createPoseTracker() {
     baseOptions: { modelAssetPath: model },
     runningMode: "VIDEO",
     numPoses: 1,
-    minPoseDetectionConfidence: 0.6,
-    minPosePresenceConfidence: 0.6,
-    minTrackingConfidence: 0.6,
+    minPoseDetectionConfidence: 0.42,
+    minPosePresenceConfidence: 0.42,
+    minTrackingConfidence: 0.42,
   } as const;
   let landmarker: PoseLandmarker;
   try {
@@ -71,7 +71,10 @@ export function drawSkeleton(
   context.fillStyle = "#6af4d0";
   context.lineWidth = 3;
   for (const [a, b] of links) {
-    if ((points[a].visibility ?? 1) < 0.5 || (points[b].visibility ?? 1) < 0.5)
+    if (
+      (points[a].visibility ?? 1) < 0.35 ||
+      (points[b].visibility ?? 1) < 0.35
+    )
       continue;
     context.beginPath();
     context.moveTo(points[a].x * width, points[a].y * height);
@@ -80,7 +83,7 @@ export function drawSkeleton(
   }
   for (const index of [0, 11, 12, 13, 14, 15, 16]) {
     const point = points[index];
-    if ((point.visibility ?? 1) < 0.5) continue;
+    if ((point.visibility ?? 1) < 0.35) continue;
     context.beginPath();
     context.arc(point.x * width, point.y * height, 5, 0, Math.PI * 2);
     context.fill();

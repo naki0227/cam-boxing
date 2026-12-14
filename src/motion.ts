@@ -37,7 +37,41 @@ export type Motion = {
 };
 type Calibration = { noseY: number; shoulderX: number; width: number };
 
-const required = [0, 11, 12, 13, 14, 15, 16];
+const required = [0, 11, 12];
+function visible(point: NormalizedLandmark | undefined, min = 0.35) {
+  return (
+    !!point &&
+    Number.isFinite(point.x) &&
+    Number.isFinite(point.y) &&
+    Number.isFinite(point.z) &&
+    (point.visibility ?? 1) >= min
+  );
+}
+// MediaPipe normalizes x and depth by image width, but y by height.
+export function inCameraUnits(
+  points: Pose | undefined,
+  width: number,
+  height: number,
+) {
+  if (!points || !width || !height) return points;
+  return points.map((point) => ({ ...point, y: (point.y * height) / width }));
+}
+export function fistVisible(p: Pose, side: Hand) {
+  return visible(p[15 + side], 0.35);
+}
+export function trackingHint(p: Pose | undefined) {
+  if (!validPose(p)) return "顔と両肩を映してください";
+  if (distance(p[11], p[12]) < 0.075) return "少し近づいてください";
+  const left = fistVisible(p, 0),
+    right = fistVisible(p, 1);
+  return left && right
+    ? "両手を認識中"
+    : left
+      ? "左手を認識中"
+      : right
+        ? "右手を認識中"
+        : "拳を顔の横へ";
+}
 const distance = (a: NormalizedLandmark, b: NormalizedLandmark) =>
   Math.hypot(a.x - b.x, a.y - b.y);
 
@@ -47,15 +81,7 @@ export function validPose(
   return (
     !!points &&
     points.length >= 17 &&
-    required.every((index) => {
-      const point = points[index];
-      return (
-        Number.isFinite(point.x) &&
-        Number.isFinite(point.y) &&
-        Number.isFinite(point.z) &&
-        (point.visibility ?? 1) >= 0.55
-      );
-    })
+    required.every((index) => visible(points[index]))
   );
 }
 
@@ -67,9 +93,9 @@ type Sample = { time: number; pose: Pose };
 function travel(from: Pose, to: Pose, side: Hand, width: number) {
   const shoulder = 11 + side;
   const delta = (joint: number, axis: "x" | "y" | "z") =>
-    (to[joint][axis] -
+    ((to[joint]?.[axis] ?? 0) -
       to[shoulder][axis] -
-      (from[joint][axis] - from[shoulder][axis])) /
+      ((from[joint]?.[axis] ?? 0) - from[shoulder][axis])) /
     width;
   const inward = Math.sign(from[12 - side].x - from[shoulder].x);
   return {
@@ -80,6 +106,34 @@ function travel(from: Pose, to: Pose, side: Hand, width: number) {
     drive: -delta(13 + side, "z"),
     swing: delta(13 + side, "x") * inward,
   };
+}
+
+function elbowTracked(p: Pose, side: Hand) {
+  const e = p[13 + side];
+  return visible(e, 0.4) && e.x >= 0 && e.x <= 1 && e.y >= 0;
+}
+
+// The hand may be coming straight at the lens, with almost no 2D travel.
+// Check for perspective growth at two distinct fingertips, relative to shoulders.
+function approaching(from: Pose, to: Pose, side: Hand, width: number) {
+  const oldSpan = distance(from[11], from[12]),
+    span = distance(to[11], to[12]);
+  let count = 0;
+  for (const finger of [17 + side, 19 + side, 21 + side]) {
+    if (!visible(from[finger], 0.3) || !visible(to[finger], 0.3)) continue;
+    const before = distance(from[finger], from[15 + side]) / oldSpan;
+    const after = distance(to[finger], to[15 + side]) / span;
+    if (
+      before > 0.04 &&
+      after > before * 1.19 &&
+      after - before > 0.035 &&
+      after < 0.8 &&
+      to[11 + side].z - to[finger].z - (from[11 + side].z - from[finger].z) >
+        0.12 * width
+    )
+      count++;
+  }
+  return count >= 2;
 }
 
 function strike(
@@ -94,54 +148,79 @@ function strike(
     side,
     width,
   );
-  const other = travel(from, to, side === 0 ? 1 : 0, width);
+  const opposite = side === 0 ? 1 : 0;
+  const other =
+    fistVisible(from, opposite) && fistVisible(to, opposite)
+      ? travel(from, to, opposite, width)
+      : null;
   const wrist = to[15 + side],
     shoulder = to[11 + side],
     elbow = to[13 + side];
   // Raising both hands, moving towards the camera and crossed wrist IDs are not attacks.
   if (
-    (other.rise > 0.3 && rise > 0.3) ||
-    (other.forward > 0.32 && forward > 0.32) ||
-    (other.across > 0.3 && across > 0.3)
+    other &&
+    ((other.rise > 0.3 && rise > 0.3) ||
+      (other.forward > 0.32 && forward > 0.32) ||
+      (other.across > 0.3 && across > 0.3))
   )
     return null;
+  // A close phone often crops both elbows. Require independent image-plane
+  // evidence rather than turning noisy depth alone into a punch.
+  const high = wrist.y < shoulder.y + width * 0.22;
+  if (high) {
+    if (across > 0.43 && across > Math.abs(rise) * 1.2 && forward > 0.08)
+      return side === 0 ? "left_hook" : "right_hook";
+    if (
+      rise > 0.44 &&
+      rise > Math.abs(across) &&
+      forward > 0.1 &&
+      wrist.y < to[0].y - width * 0.06
+    )
+      return side === 0 ? "left_upper" : "right_upper";
+    const diagonallyForward =
+      across > 0.14 && across < 0.44 && Math.abs(rise) < 0.31;
+    if (
+      forward > 0.23 &&
+      (diagonallyForward || approaching(from, to, side, width))
+    )
+      return side === 0 ? "left_punch" : "right_punch";
+  }
+  if (!elbowTracked(from, side) || !elbowTracked(to, side)) return null;
   // A tucked elbow means the fist is still protecting the face, even if
   // the depth estimates for the entire forearm change together.
-  if (
-    distance(wrist, to[0]) < width * 0.97 &&
-    elbow.y > shoulder.y + width * 0.23
-  )
-    return null;
-  const high = wrist.y < shoulder.y + width * 0.15;
+  const atFace = distance(wrist, to[0]) < width * 0.97;
+  if (atFace && elbow.y > shoulder.y + width * 0.28) return null;
   if (
     high &&
-    across > 0.52 &&
+    across > 0.37 &&
     across > Math.abs(rise) &&
-    forward > -0.1 &&
-    lift > 0.17 &&
-    (swing > 0.12 || drive > 0.15)
+    forward > -0.16 &&
+    lift > 0.1 &&
+    (swing > 0.085 || drive > 0.1)
   )
     return side === 0 ? "left_hook" : "right_hook";
   if (
     high &&
-    rise > 0.55 &&
+    rise > 0.4 &&
     rise > Math.abs(across) &&
-    forward > 0.23 &&
-    lift > 0.24 &&
-    drive > 0.1 &&
-    wrist.y < to[0].y - width * 0.05
+    forward > 0.13 &&
+    lift > 0.16 &&
+    (drive > 0.055 || forward > 0.24) &&
+    wrist.y < to[0].y + width * 0.035
   )
     return side === 0 ? "left_upper" : "right_upper";
-  // Monocular depth can jump when a fist covers the face. Only a coordinated
-  // elbow drive and lift can take a straight out of a closed guard.
-  if (
-    forward > 0.46 &&
-    drive > 0.16 &&
-    lift > 0.12 &&
-    wrist.z < elbow.z - width * 0.1 &&
-    Math.abs(rise) < 0.48 &&
-    Math.abs(across) < 0.5
-  )
+  // Use elbow lift OR elbow drive. Some cameras flatten depth, while
+  // front-on punches often move the elbow very little in image space.
+  const reach =
+    forward > 0.26 &&
+    (drive > 0.11 || lift > 0.14) &&
+    wrist.z < elbow.z - width * 0.045;
+  const extension =
+    lift > 0.22 &&
+    Math.abs(swing) > 0.09 &&
+    forward > 0.095 &&
+    Math.hypot(across, rise) > 0.14;
+  if ((reach || extension) && Math.abs(rise) < 0.53 && Math.abs(across) < 0.54)
     return side === 0 ? "left_punch" : "right_punch";
   return null;
 }
@@ -160,7 +239,7 @@ export class MotionDetector {
   calibrate(points: NormalizedLandmark[]) {
     if (!validPose(points)) return false;
     const width = distance(points[11], points[12]);
-    if (width < 0.1) return false;
+    if (width < 0.075) return false;
     this.calibration = {
       noseY: points[0].y,
       shoulderX: (points[11].x + points[12].x) / 2,
@@ -182,6 +261,7 @@ export class MotionDetector {
     const width = baseline.width;
     const nearFace = [15, 16].every(
       (i) =>
+        visible(points[i], 0.32) &&
         distance(points[i], points[0]) < width * (this.guarding ? 0.97 : 0.85),
     );
     this.guarding = nearFace;
@@ -204,10 +284,10 @@ export class MotionDetector {
       ...required.map((i) => points[i].visibility ?? 1),
     );
     const last = this.trail.at(-1);
-    if (last && (now - last.time > 130 || now <= last.time)) this.trail = [];
+    if (last && (now - last.time > 150 || now <= last.time)) this.trail = [];
     // Keep defense available during partial occlusion, but collect a fresh
     // history before accepting any attack.
-    if (confidence < 0.75 || distance(points[11], points[12]) < width * 0.6) {
+    if (distance(points[11], points[12]) < width * 0.48) {
       this.trail = [];
       return { stance, punch: null, confidence };
     }
@@ -216,18 +296,25 @@ export class MotionDetector {
     let punch: Action | null = null;
     if (prev) {
       for (const side of [0, 1] as const) {
+        if (!fistVisible(points, side) || !fistVisible(prev.pose, side))
+          continue;
         const home = this.recovery[side];
         if (home) {
           const returned = (pose: Pose) => {
             const d = travel(home, pose, side, width);
             return (
-              d.forward < 0.29 &&
+              d.forward < 0.2 &&
               d.across < 0.32 &&
-              d.lift < 0.18 &&
+              (!elbowTracked(home, side) ||
+                !elbowTracked(pose, side) ||
+                d.lift < 0.18) &&
               d.rise < 0.4
             );
           };
-          if (returned(prev.pose) && returned(points))
+          if (
+            (returned(prev.pose) && returned(points)) ||
+            now - this.lastPunch > 850
+          )
             this.recovery[side] = null;
           continue;
         }
@@ -238,6 +325,20 @@ export class MotionDetector {
           const a = this.trail[i - 1],
             b = this.trail[i];
           if (now - b.time < 55) break;
+          if (!fistVisible(a.pose, side) || !fistVisible(b.pose, side))
+            continue;
+          // Do not join an old guard to a newly recovered wrist.
+          const reference = b.pose[15 + side].visibility ?? 1;
+          if (
+            this.trail
+              .slice(i + 1)
+              .some(
+                (s) =>
+                  !fistVisible(s.pose, side) ||
+                  reference - (s.pose[15 + side].visibility ?? 1) > 0.35,
+              )
+          )
+            continue;
           const candidate = strike(a.pose, points, side, width);
           if (
             !candidate ||
@@ -257,19 +358,20 @@ export class MotionDetector {
     }
     this.trail.push({
       time: now,
-      pose: points.slice(0, 17).map((p) => ({ ...p })),
+      pose: points.slice(0, 23).map((p) => ({ ...p })),
     });
     if (punch && stance === "guard") stance = "neutral";
     return { stance, punch, confidence };
   }
 }
 
-// Require a continuous hold. A dropped frame or a released gesture cancels it.
+// Require a continuous hold. Tolerate brief tracking flicker.
 export class Hold {
   private since = 0;
   private last = -Infinity;
   private fired = false;
   update(active: boolean, now: number) {
+    if (!active && now - this.last < 90) return 0;
     if (!active || now - this.last > 300) {
       this.since = now;
       this.fired = false;
@@ -288,13 +390,17 @@ export function gesture(
   if (!validPose(points)) return false;
   const width = distance(points[11], points[12]);
   return (
-    width >= 0.1 &&
-    [15, 16].every((i) =>
-      rematch
-        ? points[i].y < points[0].y - width * 0.25
-        : distance(points[i], points[0]) < width * 0.75 &&
-          points[i].y > points[0].y - width * 0.2,
-    )
+    width >= 0.075 &&
+    (rematch
+      ? [15, 16].every(
+          (i) => visible(points[i]) && points[i].y < points[0].y - width * 0.25,
+        )
+      : [15, 16].some(
+          (i) =>
+            visible(points[i]) &&
+            distance(points[i], points[0]) < width * 0.9 &&
+            points[i].y > points[0].y - width * 0.2,
+        ))
   );
 }
 

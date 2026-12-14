@@ -46,6 +46,7 @@ function Icon({ camera = false }: { camera?: boolean }) {
 }
 export function Rush({
   gold,
+  tracking,
   shop,
   mixer,
   punch,
@@ -56,6 +57,7 @@ export function Rush({
   stop,
 }: {
   gold: boolean;
+  tracking: string;
   shop: React.ReactNode;
   mixer: ReturnType<typeof useSound>;
   punch: RefObject<(move: Action) => void>;
@@ -307,7 +309,7 @@ export function Rush({
           </button>
           <h2>カメラの準備</h2>
           <p>
-            周囲を空けてカメラを起動。顔の横に両手を1.2秒キープで開始。{" "}
+            周囲を空けてカメラを起動。顔の横で片手を1.2秒キープして開始。{" "}
             {progress}%
           </p>
           {calibrated && (
@@ -348,7 +350,7 @@ export function Rush({
             </strong>
             {left > 15 ? "READY" : "HITS"}
           </button>
-          <h2>{left > 15 ? "構えて！" : cam ? "パンチ！" : "的を連打！"}</h2>
+          <h2>{left > 15 ? "構えて！" : cam ? tracking : "的を連打！"}</h2>
           <p>
             {goal === null
               ? "自己ベスト " + best(mode) + " 発"

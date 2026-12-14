@@ -1500,3 +1500,21 @@ a {
   color: white;
   font: italic 1000 clamp(32px, 6vw, 82px)/1 Arial;
 }
+.camera-frame video,
+.camera-frame canvas {
+  object-fit: contain;
+}
+.cameraMove {
+  position: absolute;
+  z-index: 3;
+  bottom: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #060609dc;
+  color: white;
+  border-left: 3px solid #fe3929;
+  padding: 5px 13px;
+  font-size: 14px;
+  white-space: nowrap;
+  font-weight: 800;
+}

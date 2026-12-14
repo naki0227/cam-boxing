@@ -6,6 +6,7 @@ type Props = {
   video: RefObject<HTMLVideoElement | null>;
   canvas: RefObject<HTMLCanvasElement | null>;
   cameraStatus: string;
+  canCalibrate: boolean;
   networkStatus: string;
   calibrated: boolean;
   motion: Motion;
@@ -21,6 +22,7 @@ export function Controls({
   video,
   canvas,
   cameraStatus,
+  canCalibrate,
   networkStatus,
   calibrated,
   motion,
@@ -51,11 +53,16 @@ export function Controls({
             <div className="camera-empty">
               <CameraGuide />
               <strong>あなたの動きを読み取ります</strong>
-              <span>顔・肩・両腕が入る位置に立ってください</span>
+              <span>顔と両肩を映してください</span>
             </div>
           )}
           <video ref={video} playsInline muted aria-label="自分のカメラ映像" />
           <canvas ref={canvas} width={640} height={480} aria-hidden="true" />
+          {calibrated && (
+            <span className="cameraMove">
+              {labels[motion.punch ?? motion.stance]}
+            </span>
+          )}
         </div>
         <div className="button-row">
           {cameraStatus === "停止中" ? (
@@ -74,15 +81,15 @@ export function Controls({
           <button
             onClick={onCalibrate}
             className="secondary"
-            disabled={cameraStatus !== "骨格を追跡中"}
+            disabled={!canCalibrate}
           >
-            構えて基準を設定
+            {calibrated ? "位置を合わせ直す" : "今の位置で設定"}
           </button>
         </div>
         <p className="hint setup-hint">
           {calibrated
-            ? "基準設定済み。両手と肩が見える距離で動いてください。"
-            : "上半身を映して正面を向き、基準を設定してください。"}
+            ? "肘は映らなくてもOK。顔の横から片方の拳を少し内側へ突き出そう。"
+            : "顔と両肩で自動設定。肘は画面の外でもOK。"}
         </p>
       </div>
       <div className="side-stack">

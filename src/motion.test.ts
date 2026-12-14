@@ -241,3 +241,104 @@ it.each([10, 15, 24, 30])("recognizes a deliberate jab at %i fps", (fps) => {
   );
   expect(motion.map((m) => m.punch)).toEqual([null, null, null, "left_punch"]);
 });
+
+import { fistVisible, inCameraUnits, trackingHint } from "./motion";
+it.each([0, 1] as const)(
+  "calibrates with shoulders only, then tracks a short punch on side %i",
+  (side) => {
+    const p = guard();
+    for (const i of [13, 14, 15, 16]) p[i].visibility = 0.08;
+    const detector = new MotionDetector();
+    expect(detector.calibrate(p)).toBe(true);
+    expect(trackingHint(p)).toContain("拳");
+    expect(gesture(p, false)).toBe(false);
+    const raised = structuredClone(p);
+    raised[13 + side].visibility = 0.47;
+    raised[15 + side].visibility = 0.51;
+    expect(fistVisible(raised, side)).toBe(true);
+    expect(gesture(raised, false)).toBe(true);
+    const jab = structuredClone(raised);
+    jab[13 + side].y = 0.51;
+    jab[13 + side].z = -0.016;
+    jab[15 + side].z = -0.1;
+    const hits = [raised, raised, jab, jab].map(
+      (f, i) => detector.update(f, i * 50).punch,
+    );
+    expect(hits).toEqual([
+      null,
+      null,
+      null,
+      side === 0 ? "left_punch" : "right_punch",
+    ]);
+  },
+);
+it("preserves arm travel and face distance in portrait as well as landscape", () => {
+  for (const [w, h] of [
+    [640, 480],
+    [480, 640],
+    [720, 1280],
+  ]) {
+    const d = new MotionDetector();
+    const frame = (p: ReturnType<typeof guard>) =>
+      inCameraUnits(
+        p.map((pt) => ({ ...pt, y: (pt.y * w) / h })),
+        w,
+        h,
+      )!;
+    const g = frame(guard()),
+      jab = frame(attack(1, "punch"));
+    d.calibrate(g);
+    expect(d.update(g, 0).stance).toBe("guard");
+    d.update(g, 75);
+    d.update(jab, 150);
+    expect(d.update(jab, 225).punch).toBe("right_punch");
+  }
+});
+
+it.each([0, 1] as const)(
+  "scores a short front punch without elbows on side %i",
+  (side) => {
+    const p = guard();
+    p[13].visibility = p[14].visibility = p[16 - side].visibility = 0.01;
+    const d = new MotionDetector();
+    expect(d.calibrate(p)).toBe(true);
+    expect(trackingHint(p)).toContain(side === 0 ? "左手" : "右手");
+    const jab = structuredClone(p);
+    jab[15 + side].x += side === 0 ? 0.055 : -0.055;
+    jab[15 + side].z = -0.085;
+    const moves = [p, p, jab, jab, jab, p, p, p, p, jab, jab]
+      .map((frame, i) => d.update(frame, i * 50).punch)
+      .filter(Boolean);
+    expect(moves).toEqual(
+      Array(2).fill(side === 0 ? "left_punch" : "right_punch"),
+    );
+  },
+);
+it("requires image evidence for elbow-free head-on strikes", () => {
+  const p = guard();
+  p[13].visibility = p[14].visibility = 0;
+  for (const i of [17, 19])
+    p[i] = { ...p[15], y: 0.27, x: i === 17 ? 0.38 : 0.42 };
+  const depth = structuredClone(p);
+  depth[15].z = -0.12;
+  const real = structuredClone(depth);
+  for (const i of [17, 19]) {
+    real[i].y = 0.24;
+    real[i].z = -0.14;
+  }
+  const d = new MotionDetector();
+  d.calibrate(p);
+  const moves = [p, p, depth, depth, p, p, real, real].map(
+    (f, i) => d.update(f, i * 55).punch,
+  );
+  expect(moves).toEqual([
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    "left_punch",
+  ]);
+});

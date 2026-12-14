@@ -284,14 +284,20 @@ export class MotionDetector {
       ...required.map((i) => points[i].visibility ?? 1),
     );
     const last = this.trail.at(-1);
-    if (last && (now - last.time > 150 || now <= last.time)) this.trail = [];
+    // Keep four observations at a low but regular frame rate. A sudden
+    // interruption at a high frame rate must still discard the old pose.
+    const previous = this.trail.at(-2);
+    const spacing = last && previous ? last.time - previous.time : 0;
+    const maxGap = previous ? Math.min(225, Math.max(150, spacing * 2)) : 225;
+    if (last && (now - last.time > maxGap || now <= last.time)) this.trail = [];
     // Keep defense available during partial occlusion, but collect a fresh
     // history before accepting any attack.
     if (distance(points[11], points[12]) < width * 0.48) {
       this.trail = [];
       return { stance, punch: null, confidence };
     }
-    this.trail = this.trail.filter((s) => now - s.time <= 310);
+    const windowMs = Math.min(650, Math.max(310, spacing * 3.5));
+    this.trail = this.trail.filter((s) => now - s.time <= windowMs);
     const prev = this.trail.at(-1);
     let punch: Action | null = null;
     if (prev) {

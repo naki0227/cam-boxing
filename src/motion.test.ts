@@ -342,3 +342,17 @@ it("requires image evidence for elbow-free head-on strikes", () => {
     "left_punch",
   ]);
 });
+
+it.each([5, 6, 8, 12])("keeps cropped punches at a steady %i fps", (fps) => {
+  const p = guard();
+  p[13].visibility = p[14].visibility = 0;
+  const j = structuredClone(p);
+  j[15].x += 0.06;
+  j[15].z = -0.1;
+  const d = new MotionDetector();
+  d.calibrate(p);
+  const hits = [p, p, p, j, j, j].map(
+    (f, i) => d.update(f, (i * 1000) / fps).punch,
+  );
+  expect(hits.filter(Boolean)).toEqual(["left_punch"]);
+});

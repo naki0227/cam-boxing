@@ -287,8 +287,15 @@ export class MotionDetector {
     // Keep four observations at a low but regular frame rate. A sudden
     // interruption at a high frame rate must still discard the old pose.
     const previous = this.trail.at(-2);
-    const spacing = last && previous ? last.time - previous.time : 0;
-    const maxGap = previous ? Math.min(225, Math.max(150, spacing * 2)) : 225;
+    const earlier = this.trail.at(-3);
+    const spacing =
+      last && previous
+        ? Math.max(
+            last.time - previous.time,
+            earlier ? previous.time - earlier.time : 0,
+          )
+        : 0;
+    const maxGap = previous ? Math.min(225, Math.max(150, spacing * 3)) : 225;
     if (last && (now - last.time > maxGap || now <= last.time)) this.trail = [];
     // Keep defense available during partial occlusion, but collect a fresh
     // history before accepting any attack.

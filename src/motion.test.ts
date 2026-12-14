@@ -356,3 +356,17 @@ it.each([5, 6, 8, 12])("keeps cropped punches at a steady %i fps", (fps) => {
   );
   expect(hits.filter(Boolean)).toEqual(["left_punch"]);
 });
+
+it("handles uneven frame delivery during a cropped jab", () => {
+  const d = new MotionDetector();
+  const g = guard();
+  g[13].visibility = g[14].visibility = 0;
+  const hit = structuredClone(g);
+  hit[15].x += 0.06;
+  hit[15].z = -0.093;
+  d.calibrate(g);
+  const times = [0, 55, 224, 324, 399, 454, 626, 667];
+  expect(
+    times.map((t) => d.update(t < 626 ? g : hit, t).punch).filter(Boolean),
+  ).toEqual(["left_punch"]);
+});
